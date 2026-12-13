@@ -10,6 +10,7 @@ import {
   triggerDownload,
 } from '../../shared/api/api'
 import { fmtParams, fmtNum, type ArchSpec } from '../../shared/model-metadata/types'
+import { EXAMPLES } from '../../data/curatedModels'
 import { tableAt, deltaAt, usesRope, isLayerMoe, verifySpecAgainstTensors } from '../../engine/spec'
 import { annotate } from '../../graph/mapping'
 import type { MetadataCoverage, TensorInfo } from '../../graph/types'
@@ -108,6 +109,8 @@ function formatModalityLabel(modality?: ArchSpec['modality']): string {
   if (modality === 'vision') return 'Vision Encoder'
   if (modality === 'vlm') return 'Vision-Language (VLM)'
   if (modality === 'encoder_only') return 'Encoder-Only'
+  if (modality === 'encoder_decoder') return 'Encoder-Decoder'
+  if (modality === 'structural') return 'Structural Auto-Discovery'
   return 'LLM'
 }
 
@@ -231,7 +234,9 @@ export default function DiagramView({ model }: { model: string }) {
   const compareTriggerRef = useRef<HTMLButtonElement | null>(null)
   const compareInputRef = useRef<HTMLInputElement>(null)
   const placingCompareFocus = useRef(false)
-  const [compareModel, setCompareModel] = useState('HuggingFaceTB/SmolLM2-1.7B')
+  const [compareModel, setCompareModel] = useState(
+    () => EXAMPLES.find(e => e.category === 'llm' && e.id !== model)?.id ?? EXAMPLES[0]?.id ?? ''
+  )
   const [compareSpec, setCompareSpec] = useState<ArchSpec | null>(null)
   const [compareLoading, setCompareLoading] = useState(false)
   const [compareError, setCompareError] = useState<string | null>(null)
@@ -1094,23 +1099,35 @@ export default function DiagramView({ model }: { model: string }) {
         : 'unverified')
 
   const badgeInfo =
-    verificationStatus === 'verified'
-      ? { cls: 'is-verified', label: 'SafeTensors Verified' }
-      : verificationStatus === 'mismatch'
-        ? { cls: 'is-mismatch', label: 'Mismatch Warning' }
+    spec.modality === 'structural'
+      ? verificationStatus === 'verified'
+        ? { cls: 'is-verified', label: 'SafeTensors Structural' }
         : verificationStatus === 'partial'
           ? {
               cls: 'is-partial',
               label: inventoryCoverage
-                ? `Partial Shards (${inventoryCoverage.shardsInspected}/${inventoryCoverage.shardsInspected + inventoryCoverage.shardsNotInspected})`
-                : 'Partial Shards',
+                ? `Structural Partial (${inventoryCoverage.shardsInspected}/${inventoryCoverage.shardsInspected + inventoryCoverage.shardsNotInspected})`
+                : 'Structural Partial',
             }
-          : { cls: 'is-config', label: 'Config Estimate' }
+          : { cls: 'is-config', label: 'Structural Auto-Discovery' }
+      : verificationStatus === 'verified'
+        ? { cls: 'is-verified', label: 'SafeTensors Verified' }
+        : verificationStatus === 'mismatch'
+          ? { cls: 'is-mismatch', label: 'Mismatch Warning' }
+          : verificationStatus === 'partial'
+            ? {
+                cls: 'is-partial',
+                label: inventoryCoverage
+                  ? `Partial Shards (${inventoryCoverage.shardsInspected}/${inventoryCoverage.shardsInspected + inventoryCoverage.shardsNotInspected})`
+                  : 'Partial Shards',
+              }
+            : { cls: 'is-config', label: 'Config Estimate' }
 
   const isPureVision = spec.modality === 'vision'
+  const isStructural = spec.modality === 'structural'
   const isVlm = spec.modality === 'vlm'
   const visionLayersCount = spec.vision?.num_layers ?? (isPureVision ? spec.num_layers : 0)
-  const textLayersCount = isPureVision ? 0 : spec.num_layers
+  const textLayersCount = isPureVision || isStructural ? 0 : spec.num_layers
 
   const rows: [string, string, string?][] = [
     ['Modality', formatModalityLabel(spec.modality)],
@@ -1168,7 +1185,17 @@ export default function DiagramView({ model }: { model: string }) {
     )
   }
 
-  if (!isPureVision) {
+  if (isStructural && spec.structural) {
+    const st = spec.structural
+    rows.push(
+      ['Source Mode', st.pipelineClass || st.sourceKind.replace(/_/g, ' ')],
+      ['Top Components', st.componentNames.join(', ')],
+      ['Verified Tensors', fmtNum(st.tensorCount)],
+    )
+    if (st.notes.length > 0) {
+      rows.push(['Discovery Notes', st.notes.join(' · ')])
+    }
+  } else if (!isPureVision) {
     const delta = deltaAt(spec, selectedLayer)
     if (spec.delta) {
       rows.push(['Layer schedule', spec.hybrid_note ?? 'Hybrid'])
@@ -1183,8 +1210,14 @@ export default function DiagramView({ model }: { model: string }) {
       rows.push(['Estimate scope', 'Core model', 'Excludes auxiliary prediction, n-gram tables, indexer and hyper-connection overhead.'])
     }
     const isEncoderOnly = spec.modality === 'encoder_only'
+    const isEncDec = spec.modality === 'encoder_decoder' && spec.encoder_decoder
     rows.push(
-      [isVlm ? 'Text Layers' : isEncoderOnly ? 'Encoder Layers' : 'Layers', fmtNum(spec.num_layers)],
+      ...(isEncDec
+        ? ([
+            ['Encoder Layers', fmtNum(spec.encoder_decoder!.encoder_layers)],
+            ['Decoder Layers', fmtNum(spec.encoder_decoder!.decoder_layers)],
+          ] as [string, string][])
+        : ([[isVlm ? 'Text Layers' : isEncoderOnly ? 'Encoder Layers' : 'Layers', fmtNum(spec.num_layers)]] as [string, string][])),
       ['Hidden Dimension', fmtNum(spec.hidden_size)],
       ['Head Dimension', fmtNum(delta?.valueDim ?? spec.attention?.head_dim)],
       ['Attention Kind', delta ? 'Gated DeltaNet' : spec.delta?.indexBudget ? 'Indexed GQA' : spec.attention?.kind || '—'],
@@ -1235,7 +1268,9 @@ export default function DiagramView({ model }: { model: string }) {
     spec.modality === 'vlm' ||
     (compareSpec != null && (compareSpec.modality === 'vision' || compareSpec.modality === 'vlm'))
   const compareIncompatible =
-    compareSpec != null && ((spec.modality === 'vision') !== (compareSpec.modality === 'vision'))
+    compareSpec != null &&
+    ((spec.modality === 'vision') !== (compareSpec.modality === 'vision') ||
+      (spec.modality === 'structural') !== (compareSpec.modality === 'structural'))
 
   const selectCompareSuggestion = (modelId: string) => {
     setCompareModel(modelId)
@@ -1392,7 +1427,7 @@ export default function DiagramView({ model }: { model: string }) {
           )}
 
           {/* Text / Decoder Layer Selector (for LLM & VLM) */}
-          {!isPureVision && textLayersCount > 1 && (
+          {!isPureVision && !isStructural && textLayersCount > 1 && (
             <div className="layer-picker">
               <label htmlFor="diagram-layer-select" className={isVlm ? 'ui-visually-hidden' : undefined}>{isVlm ? 'Text Layer:' : 'Layer:'}</label>
               <select
@@ -2186,10 +2221,21 @@ export default function DiagramView({ model }: { model: string }) {
                             <>
                               <tr>
                                 <th>Layers</th>
-                                <td className="col-model-a">{fmtNum(spec.num_layers)}</td>
+                                <td className="col-model-a">
+                                  {spec.encoder_decoder
+                                    ? `${fmtNum(spec.encoder_decoder.encoder_layers)} enc + ${fmtNum(spec.encoder_decoder.decoder_layers)} dec`
+                                    : fmtNum(spec.num_layers)}
+                                </td>
                                 <td className="col-model-b">
-                                  {fmtNum(compareSpec.num_layers)}
-                                  {spec.num_layers !== compareSpec.num_layers && (
+                                  {compareSpec.encoder_decoder
+                                    ? `${fmtNum(compareSpec.encoder_decoder.encoder_layers)} enc + ${fmtNum(compareSpec.encoder_decoder.decoder_layers)} dec`
+                                    : fmtNum(compareSpec.num_layers)}
+                                  {((spec.encoder_decoder
+                                    ? `${spec.encoder_decoder.encoder_layers}+${spec.encoder_decoder.decoder_layers}`
+                                    : String(spec.num_layers)) !==
+                                    (compareSpec.encoder_decoder
+                                      ? `${compareSpec.encoder_decoder.encoder_layers}+${compareSpec.encoder_decoder.decoder_layers}`
+                                      : String(compareSpec.num_layers))) && (
                                     <span className="compare-diff-badge">Diff</span>
                                   )}
                                 </td>
@@ -2269,7 +2315,8 @@ export default function DiagramView({ model }: { model: string }) {
                         )}
                       </td>
                     </tr>
-                    {!(spec.modality === 'vision' && compareSpec.modality === 'vision') && (
+                    {!((spec.modality === 'vision' || spec.modality === 'encoder_only') &&
+                      (compareSpec.modality === 'vision' || compareSpec.modality === 'encoder_only')) && (
                       <>
                         <tr>
                           <th>KV Cache / Token</th>

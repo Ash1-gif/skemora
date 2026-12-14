@@ -14,6 +14,9 @@ export default defineCustomModel({
     "3 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: SigLIP NaFlex & Attention-Pool Vision Encoder"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "defaultDims": {
     "vocab": 256000
   },

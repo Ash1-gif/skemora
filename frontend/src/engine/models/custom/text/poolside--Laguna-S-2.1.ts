@@ -15,6 +15,10 @@ export default defineCustomModel({
     "Subfamily family grammar: Sparse Mixture-of-Experts LLM",
     "Mixture-of-Experts routing (10/256 experts active)"
   ],
+  "traits": [
+    "attn.gqa",
+    "ffn.moe_shared_routed"
+  ],
   "defaultDims": {
     "hidden": 3072,
     "layers": 48,

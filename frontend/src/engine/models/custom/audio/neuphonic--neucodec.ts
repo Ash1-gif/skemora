@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Neural Audio Codec (Mimi / EnCodec / DAC / LiquidCodec)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Waveform [B, T_wav] or Log-Mel [B, F, T]",
     "outputLabel": "Transcripts, speech tokens, speaker embeddings, or waveforms",
@@ -28,46 +31,7 @@ export default defineCustomModel({
         "title": "Neural Audio Codec",
         "detail": "NeuCodecModel"
       }
-    ],
-    "stageOverrides": {
-      "cod_trans": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Optional Semantic Transformer Bottleneck (Mimi Split-RVQ)",
-            "sublabel": "[B, D_z, T_frame]",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "NeuCodec Tensor Flow",

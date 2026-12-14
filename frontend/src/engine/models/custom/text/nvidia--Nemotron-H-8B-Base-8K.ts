@@ -14,6 +14,10 @@ export default defineCustomModel({
     "52 layers with D=4096, 32 heads",
     "Subfamily family grammar: Scheduled Hybrid SSM + Attention + MoE (Jamba / Nemotron-H / Falcon-H1)"
   ],
+  "traits": [
+    "attn.gqa",
+    "ssm.selective_scan"
+  ],
   "defaultDims": {
     "hidden": 4096,
     "layers": 52,
@@ -37,67 +41,7 @@ export default defineCustomModel({
         "title": "52 layers / 32 heads (8 KV)",
         "detail": "D=4096 - NemotronHForCausalLM"
       }
-    ],
-    "stageOverrides": {
-      "hyb_mamba": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm",
-            "label": "Pre-RMSNorm + InProj",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Mamba-2 SSM Backbone Layers",
-            "sublabel": "D=4096",
-            "kind": "ssm",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "hyb_attn": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Periodic GQA Attention Layers",
-            "sublabel": "D=4096",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Nemotron-H 8B Tensor Flow",

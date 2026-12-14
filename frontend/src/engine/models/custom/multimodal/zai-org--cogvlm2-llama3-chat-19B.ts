@@ -14,6 +14,10 @@ export default defineCustomModel({
     "32 layers with D=4096, 32 heads",
     "Subfamily family grammar: Token-Concat MLP VLM (LLaVA / PaliGemma / Gemma 3)"
   ],
+  "traits": [
+    "attn.mha",
+    "ffn.swiglu"
+  ],
   "defaultDims": {
     "hidden": 4096,
     "layers": 32,

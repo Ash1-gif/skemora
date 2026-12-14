@@ -14,6 +14,10 @@ export default defineCustomModel({
     "32 layers with D=4096, 32 heads",
     "Subfamily family grammar: Dual/Multi-Vision Tower VLM (Unlimited-OCR / DeepSeek-VL2)"
   ],
+  "traits": [
+    "attn.gqa",
+    "ffn.swiglu"
+  ],
   "defaultDims": {
     "hidden": 4096,
     "layers": 32,
@@ -37,83 +41,7 @@ export default defineCustomModel({
         "title": "32 layers / 32 heads (8 KV)",
         "detail": "D=4096 - CambrianLlamaForCausalLM"
       }
-    ],
-    "stageOverrides": {
-      "mv_sem": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Semantic ViT Tower (SigLIP / CLIP High-Level Semantics)",
-            "sublabel": "D=4096",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "mv_fuse": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Cross-Tower Feature Concatenation & Causal LLM Decoder",
-            "sublabel": "D=4096",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Cambrian-1 8B Tensor Flow",

@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Joint Spatiotemporal Tubelet Transformer (ViViT / VideoPrism / XCLIP)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Video frames [B, C, T, H, W]",
     "outputLabel": "Clip representations, frame tracks, or synthesized video",
@@ -28,46 +31,7 @@ export default defineCustomModel({
         "title": "Joint Spatiotemporal Tubelet",
         "detail": "Joint Spatiotemporal Tubelet"
       }
-    ],
-    "stageOverrides": {
-      "vid_joint": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Joint 3D Spatio-Temporal Multi-Head Attention Stack",
-            "sublabel": "[B, N_3d, D_enc]",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "InternVideo2 Tensor Flow",

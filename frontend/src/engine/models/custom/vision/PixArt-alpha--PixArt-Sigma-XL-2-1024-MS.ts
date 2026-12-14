@@ -14,6 +14,11 @@ export default defineCustomModel({
     "28 layers with D=4096, 16 heads",
     "Subfamily family grammar: Class/Text AdaLN-Zero DiT (DiT / PixArt / HunyuanDiT / Lumina)"
   ],
+  "traits": [
+    "attn.mha",
+    "attn.dit_adaln",
+    "attn.cross_attn"
+  ],
   "defaultDims": {
     "hidden": 4096,
     "layers": 28,
@@ -35,79 +40,7 @@ export default defineCustomModel({
         "title": "28 layers / 16 heads",
         "detail": "D=4096 - PixArtSigmaPipeline"
       }
-    ],
-    "stageOverrides": {
-      "cdit_blocks": {
-        "innerBlocks": [
-          {
-            "idSuffix": "adaln1",
-            "label": "AdaLN-Zero (t + cond)",
-            "sublabel": "gamma_1, beta_1, alpha_1",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "AdaLN-Zero Self-Attn + Cross-Attn DiT Stack",
-            "sublabel": "D=4096",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "xattn",
-            "label": "Prompt / Cond Cross-Attn",
-            "sublabel": "K, V from conditioner",
-            "kind": "cross_attn"
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "AdaLN Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "SwiGLU / GeGLU FFN",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res3",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "cdit_vae": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Linear Unpatchify & KL-VAE Pixel Decoder",
-            "sublabel": "D=4096",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "PixArt-Sigma Tensor Flow",

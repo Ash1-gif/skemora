@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Perceiver / Flamingo Latent Resampler VLM"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Paired Text + Image / Audio / Video / Layout",
     "outputLabel": "Joint representations or autoregressive multimodal tokens",
@@ -28,83 +31,7 @@ export default defineCustomModel({
         "title": "Perceiver / Flamingo Latent",
         "detail": "Perceiver / Flamingo Latent"
       }
-    ],
-    "stageOverrides": {
-      "pr_enc": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Vision Transformer Stack over Arbitrary Frame Counts",
-            "sublabel": "[B, T*N_p, D_v]",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "pr_latents": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Perceiver Fixed-Latent Cross-Attention Resampler",
-            "sublabel": "[B, N_lat, D_llm]",
-            "kind": "cross_attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "OpenFlamingo 9B Tensor Flow",

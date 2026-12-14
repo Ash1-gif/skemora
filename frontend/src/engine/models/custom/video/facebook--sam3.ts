@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Streaming Video Memory Attention (SAM 2 Video / Cutie / XMem)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Video frames [B, C, T, H, W]",
     "outputLabel": "Clip representations, frame tracks, or synthesized video",
@@ -28,83 +31,7 @@ export default defineCustomModel({
         "title": "Streaming Video Memory",
         "detail": "Sam3VideoModel"
       }
-    ],
-    "stageOverrides": {
-      "strm_enc": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Streaming Frame Visual Encoder",
-            "sublabel": "[B, H_p*W_p, D]",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "strm_memattn": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Memory Cross-Attention Against Rolling Frame Bank",
-            "sublabel": "[B, H_p*W_p, D]",
-            "kind": "cross_attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "SAM 3 (Text + Prompt Concept Segmentation) Tensor Flow",

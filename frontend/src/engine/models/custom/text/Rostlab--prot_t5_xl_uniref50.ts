@@ -14,6 +14,9 @@ export default defineCustomModel({
     "24 layers with D=1024, 32 heads",
     "Subfamily family grammar: Sequence-to-Sequence Encoder-Decoder"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 1024,
     "layers": 24,

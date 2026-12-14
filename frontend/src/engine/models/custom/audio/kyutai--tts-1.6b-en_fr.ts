@@ -14,6 +14,9 @@ export default defineCustomModel({
     "16 layers with D=2048, 16 heads",
     "Subfamily family grammar: Backbone + Depth Dual-AR Speech Model (CSM / Dia / Moshi)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 2048,
     "layers": 16,
@@ -33,83 +36,7 @@ export default defineCustomModel({
         "title": "16 layers / 16 heads",
         "detail": "D=2048 - Backbone + Depth Dual-AR Speech"
       }
-    ],
-    "stageOverrides": {
-      "csar_back": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Large Temporal Backbone Transformer (Semantic c_0 + Context)",
-            "sublabel": "D=2048",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "csar_depth": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Fast Inner Depth Transformer Predicting Fine Residual Books c_1..c_Q",
-            "sublabel": "D=2048",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "tts-1.6b-en_fr Tensor Flow",

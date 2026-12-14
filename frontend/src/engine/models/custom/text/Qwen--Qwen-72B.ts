@@ -14,6 +14,9 @@ export default defineCustomModel({
     "80 layers with D=8192, 64 heads",
     "Subfamily family grammar: Causal Dense LLM Decoder"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 8192,
     "layers": 80,

@@ -14,6 +14,9 @@ export default defineCustomModel({
     "8 layers with D=512, 8 heads",
     "Subfamily family grammar: Neural Audio Codec (Mimi / EnCodec / DAC / LiquidCodec)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 512,
     "layers": 8,
@@ -36,46 +39,7 @@ export default defineCustomModel({
         "title": "8 layers / 8 heads (8 KV)",
         "detail": "D=512 - MimiModel"
       }
-    ],
-    "stageOverrides": {
-      "cod_trans": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Optional Semantic Transformer Bottleneck (Mimi Split-RVQ)",
-            "sublabel": "D=512",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Mimi Audio Codec Tensor Flow",

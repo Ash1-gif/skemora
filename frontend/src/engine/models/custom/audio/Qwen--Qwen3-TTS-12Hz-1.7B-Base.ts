@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Autoregressive Codec TTS & Music LM (Qwen3-TTS / MusicGen / OmniVoice)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Waveform [B, T_wav] or Log-Mel [B, F, T]",
     "outputLabel": "Transcripts, speech tokens, speaker embeddings, or waveforms",
@@ -28,83 +31,7 @@ export default defineCustomModel({
         "title": "Autoregressive Codec TTS &",
         "detail": "Qwen3TTSForConditionalGenerati"
       }
-    ],
-    "stageOverrides": {
-      "ctts_xattn": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Optional Text / Audio Conditioning Cross-Attention Bridge",
-            "sublabel": "[B, T, D]",
-            "kind": "cross_attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "ctts_ar": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Autoregressive Delay-Pattern / MTP Codec Transformer LM",
-            "sublabel": "[B, T, D]",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Qwen3-TTS 1.7B Base Tensor Flow",

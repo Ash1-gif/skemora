@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Irregular Mesh Graph Integral Operator (MeshGraphNets / GNO / Geo-FNO)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Physical grid/mesh fields & boundary coords (x, t)",
     "outputLabel": "Future physical state fields or PDE residuals",

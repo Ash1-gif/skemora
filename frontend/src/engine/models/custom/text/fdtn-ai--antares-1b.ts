@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Scheduled Hybrid SSM + Attention + MoE (Jamba / Nemotron-H / Falcon-H1)"
   ],
+  "traits": [
+    "ssm.selective_scan"
+  ],
   "diagram2d": {
     "inputLabel": "Tokenized sequence [B, S]",
     "outputLabel": "Token logits / contextual embeddings",
@@ -28,67 +31,7 @@ export default defineCustomModel({
         "title": "Scheduled Hybrid SSM +",
         "detail": "GraniteMoeHybridForCausalLM"
       }
-    ],
-    "stageOverrides": {
-      "hyb_mamba": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm",
-            "label": "Pre-RMSNorm + InProj",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Mamba-2 SSM Backbone Layers",
-            "sublabel": "[B, L, D_enc]",
-            "kind": "ssm",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "hyb_attn": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Periodic GQA Attention Layers",
-            "sublabel": "[B, L, D_enc]",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Antares 1B Tensor Flow",

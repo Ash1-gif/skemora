@@ -14,6 +14,9 @@ export default defineCustomModel({
     "12 layers with D=768, 12 heads",
     "Subfamily family grammar: Isotropic Patch Vision Transformer (ViT)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 768,
     "layers": 12,

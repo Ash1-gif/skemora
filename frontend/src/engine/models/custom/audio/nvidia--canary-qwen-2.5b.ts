@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: FastConformer / Conformer ASR (CTC / RNN-T / TDT)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Waveform [B, T_wav] or Log-Mel [B, F, T]",
     "outputLabel": "Transcripts, speech tokens, speaker embeddings, or waveforms",
@@ -28,46 +31,7 @@ export default defineCustomModel({
         "title": "FastConformer / Conformer",
         "detail": "FastConformer / Conformer ASR"
       }
-    ],
-    "stageOverrides": {
-      "conf_blk": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Macaron Half-FFN + Relative Self-Attention Backbone",
-            "sublabel": "[B, T/8, D]",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "canary-qwen-2.5b Tensor Flow",

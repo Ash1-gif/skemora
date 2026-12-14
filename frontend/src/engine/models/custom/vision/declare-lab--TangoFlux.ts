@@ -14,6 +14,11 @@ export default defineCustomModel({
     "6 layers with D=1024, 8 heads",
     "Subfamily family grammar: MMDiT Rectified Flow Transformer (FLUX / SD3 / QwenImage)"
   ],
+  "traits": [
+    "attn.mha",
+    "attn.dit_adaln",
+    "attn.cross_attn"
+  ],
   "defaultDims": {
     "hidden": 1024,
     "layers": 6,
@@ -33,79 +38,7 @@ export default defineCustomModel({
         "title": "6 layers / 8 heads",
         "detail": "D=1024 - MMDiT Rectified Flow Transformer"
       }
-    ],
-    "stageOverrides": {
-      "mmdit_joint": {
-        "innerBlocks": [
-          {
-            "idSuffix": "adaln1",
-            "label": "AdaLN-Zero (t + cond)",
-            "sublabel": "gamma_1, beta_1, alpha_1",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Dual-Stream & Single-Stream MMDiT Velocity Stack",
-            "sublabel": "D=1024",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "xattn",
-            "label": "Prompt / Cond Cross-Attn",
-            "sublabel": "K, V from conditioner",
-            "kind": "cross_attn"
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "AdaLN Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "SwiGLU / GeGLU FFN",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res3",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "mmdit_vae": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "16-Ch Flow KL-VAE Latent Decoder",
-            "sublabel": "D=1024",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "TangoFlux Tensor Flow",

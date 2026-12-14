@@ -14,6 +14,9 @@ export default defineCustomModel({
     "36 layers with D=4096, 64 heads",
     "Subfamily family grammar: ViT-Free Linear-Patch Decoder VLM (Fuyu-8B)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 4096,
     "layers": 36,
@@ -37,46 +40,7 @@ export default defineCustomModel({
         "title": "36 layers / 64 heads",
         "detail": "D=4096 - FuyuForCausalLM"
       }
-    ],
-    "stageOverrides": {
-      "fuyu_dec": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Unified Decoder Stack Processing Both Pixels & Words (Persimmon)",
-            "sublabel": "D=4096",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "fuyu-8b Tensor Flow",

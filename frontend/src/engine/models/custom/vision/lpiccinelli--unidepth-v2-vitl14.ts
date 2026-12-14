@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline, 8 heads",
     "Subfamily family grammar: Dense Prediction Transformer (DPT / DepthAnything / DepthPro)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "heads": 8
   },
@@ -31,77 +34,7 @@ export default defineCustomModel({
         "title": "Dense Prediction / 8 heads",
         "detail": "multi-stage latent tensor pipeline - Dense Prediction Transformer"
       }
-    ],
-    "stageOverrides": {
-      "dpt_vit": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Multi-Hook DINOv2 / ViT Backbone",
-            "sublabel": "4x [B, N_p + 1, D_enc]",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "dpt_neck": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "GroupNorm + TimeShift + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "DPT Reassemble + Residual Feature Fusion (RefineNet)",
-            "sublabel": "[B, 256, H/2, W/2]",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "sattn",
-            "label": "Spatial Self & Cross-Attn",
-            "kind": "attn"
-          },
-          {
-            "idSuffix": "resample",
-            "label": "2x Nearest Upsample + Skip",
-            "kind": "pool"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "UniDepth Tensor Flow",

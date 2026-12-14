@@ -14,6 +14,9 @@ export default defineCustomModel({
     "60 layers with D=5376, 32 heads",
     "Subfamily family grammar: Unified Discrete Any-to-Any Transformer (Chameleon / Janus / Gemma 4)"
   ],
+  "traits": [
+    "attn.gqa"
+  ],
   "defaultDims": {
     "hidden": 5376,
     "layers": 60,
@@ -37,88 +40,7 @@ export default defineCustomModel({
         "title": "60 layers / 32 heads (16 KV)",
         "detail": "D=5376 - Gemma4ForConditionalGeneration"
       }
-    ],
-    "stageOverrides": {
-      "any_vq_enc": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Discrete VQ-GAN / Pixel Codebook Image Tokenizer",
-            "sublabel": "D=5376",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "any_tr": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Unified Any-to-Any Autoregressive / Hybrid Transformer",
-            "sublabel": "D=5376",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "any_vq_dec": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Discrete VQ Decoder & Unified Multimodal Output Heads",
-            "sublabel": "D=5376",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Gemma 4 31B Tensor Flow",

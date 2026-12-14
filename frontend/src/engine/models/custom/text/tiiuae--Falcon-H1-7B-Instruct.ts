@@ -14,6 +14,11 @@ export default defineCustomModel({
     "44 layers with D=3072, 12 heads",
     "Subfamily family grammar: Scheduled Hybrid SSM + Attention + MoE (Jamba / Nemotron-H / Falcon-H1)"
   ],
+  "traits": [
+    "attn.gqa",
+    "ffn.swiglu",
+    "ssm.selective_scan"
+  ],
   "defaultDims": {
     "hidden": 3072,
     "layers": 44,
@@ -37,67 +42,7 @@ export default defineCustomModel({
         "title": "44 layers / 12 heads (2 KV)",
         "detail": "D=3072 - FalconH1ForCausalLM"
       }
-    ],
-    "stageOverrides": {
-      "hyb_mamba": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm",
-            "label": "Pre-RMSNorm + InProj",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Mamba-2 SSM Backbone Layers",
-            "sublabel": "D=3072",
-            "kind": "ssm",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "hyb_attn": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Periodic GQA Attention Layers",
-            "sublabel": "D=3072",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Falcon-H1-7B-Instruct Tensor Flow",

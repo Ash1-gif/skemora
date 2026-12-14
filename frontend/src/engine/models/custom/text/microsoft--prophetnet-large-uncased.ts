@@ -14,6 +14,9 @@ export default defineCustomModel({
     "3 architectural stages with D=1024",
     "Subfamily family grammar: Sequence-to-Sequence Encoder-Decoder"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "defaultDims": {
     "hidden": 1024,
     "intermediate": 4096,

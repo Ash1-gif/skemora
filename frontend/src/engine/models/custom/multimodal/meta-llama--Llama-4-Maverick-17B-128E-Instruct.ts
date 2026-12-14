@@ -14,6 +14,9 @@ export default defineCustomModel({
     "5 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Early-Fusion Chunked-Attention MoE VLM (Llama 4)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Paired Text + Image / Audio / Video / Layout",
     "outputLabel": "Joint representations or autoregressive multimodal tokens",
@@ -28,67 +31,7 @@ export default defineCustomModel({
         "title": "Early-Fusion",
         "detail": "Llama4ForConditionalGeneration"
       }
-    ],
-    "stageOverrides": {
-      "l4_attn": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Chunked Local + NoPE Global Attention Blocks (iRoPE)",
-            "sublabel": "[B, S, D]",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "l4_moe": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm",
-            "label": "RMSNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Sparse Routed + Always-On Shared Expert MoE FFN",
-            "sublabel": "[B, S, D]",
-            "kind": "moe",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Llama 4 Maverick (17B-128E) Tensor Flow",

@@ -14,6 +14,9 @@ export default defineCustomModel({
     "3 architectural stages with D=2560",
     "Subfamily family grammar: Causal Dense LLM Decoder"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "defaultDims": {
     "hidden": 2560,
     "vocab": 32768,

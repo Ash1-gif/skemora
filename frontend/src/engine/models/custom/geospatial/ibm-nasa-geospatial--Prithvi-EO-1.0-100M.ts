@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Unified Earth Coordinate + Wavelength + Time Foundation (Prithvi-EO-2 / Clay)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Multi-spectral / SAR tiles + wavelength & geo coords",
     "outputLabel": "Land-cover segmentation, canopy height, or change maps",
@@ -28,77 +31,7 @@ export default defineCustomModel({
         "title": "Unified Earth Coordinate +",
         "detail": "Unified Earth Coordinate +"
       }
-    ],
-    "stageOverrides": {
-      "gfm_vit": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Scale-Consistent Earth Observation MAE / JEPA ViT Stack",
-            "sublabel": "[B, N_p, D]",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "gfm_dec": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "GroupNorm + TimeShift + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Optional Multi-Resolution Reconstruction / UPerNet Dense Adapter",
-            "sublabel": "[B, D, H/4, W/4]",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "sattn",
-            "label": "Spatial Self & Cross-Attn",
-            "kind": "attn"
-          },
-          {
-            "idSuffix": "resample",
-            "label": "2x Nearest Upsample + Skip",
-            "kind": "pool"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Prithvi EO 1.0 100M Tensor Flow",

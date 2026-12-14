@@ -14,6 +14,10 @@ export default defineCustomModel({
     "36 layers with D=2048, 16 heads",
     "Subfamily family grammar: Spatial-Merger / Pixel-Unshuffle VLM"
   ],
+  "traits": [
+    "attn.gqa",
+    "ffn.swiglu"
+  ],
   "defaultDims": {
     "hidden": 2048,
     "layers": 36,

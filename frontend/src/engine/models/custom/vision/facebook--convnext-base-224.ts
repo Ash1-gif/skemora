@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Modern Depthwise ConvNet (ConvNeXt / InternImage)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "defaultDims": {
     "resolution": "224x224"
   },

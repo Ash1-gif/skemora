@@ -14,6 +14,10 @@ export default defineCustomModel({
     "16 layers with D=2048",
     "Subfamily family grammar: Latent Audio & Music Diffusion DiT (Stable Audio / ACE-Step / AudioLDM)"
   ],
+  "traits": [
+    "attn.dit_adaln",
+    "attn.cross_attn"
+  ],
   "defaultDims": {
     "hidden": 2048,
     "layers": 16
@@ -32,100 +36,7 @@ export default defineCustomModel({
         "title": "16 layers",
         "detail": "D=2048 - Latent Audio & Music Diffusion"
       }
-    ],
-    "stageOverrides": {
-      "adit_lat": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Oobleck / DCAE 1D Stereo Audio Latent Autoencoder",
-            "sublabel": "D=2048",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "adit_dit": {
-        "innerBlocks": [
-          {
-            "idSuffix": "adaln1",
-            "label": "AdaLN-Zero (t + cond)",
-            "sublabel": "gamma_1, beta_1, alpha_1",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "1D Audio DiT / Linear-Attention Backbone (Stable Audio / ACE-Step)",
-            "sublabel": "D=2048",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "xattn",
-            "label": "Prompt / Cond Cross-Attn",
-            "sublabel": "K, V from conditioner",
-            "kind": "cross_attn"
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "AdaLN Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "SwiGLU / GeGLU FFN",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res3",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "adit_out": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Oobleck 1D Stereo VAE Decoder Waveform Reconstruction",
-            "sublabel": "D=2048",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "DiffRhythm-base Tensor Flow",

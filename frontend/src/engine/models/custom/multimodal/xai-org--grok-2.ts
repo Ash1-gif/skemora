@@ -15,6 +15,10 @@ export default defineCustomModel({
     "Subfamily family grammar: Visual-Prefix Causal Text Decoder (GIT)",
     "Mixture-of-Experts routing (2/8 experts active)"
   ],
+  "traits": [
+    "attn.gqa",
+    "ffn.moe_shared_routed"
+  ],
   "defaultDims": {
     "hidden": 8192,
     "layers": 64,
@@ -40,46 +44,7 @@ export default defineCustomModel({
         "title": "64 layers / 64 heads (8 KV)",
         "detail": "D=8192 - Grok1ForCausalLM"
       }
-    ],
-    "stageOverrides": {
-      "git_dec": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Single-Stream Prefix-LM Transformer (Bidirectional Img + Causal Txt)",
-            "sublabel": "D=8192",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Grok 2.5 270B Tensor Flow",

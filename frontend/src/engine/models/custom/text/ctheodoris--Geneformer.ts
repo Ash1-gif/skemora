@@ -14,6 +14,9 @@ export default defineCustomModel({
     "18 layers with D=1152, 18 heads",
     "Subfamily family grammar: Bidirectional Encoder (Post-LN / Classic)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 1152,
     "layers": 18,

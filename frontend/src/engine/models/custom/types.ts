@@ -53,6 +53,8 @@ export interface CustomModelBlueprintInput {
   paperOrFamily: string
   summary: string
   mechanisms: string[]
+  /** Layer-0 atomic trait IDs activated by this model (e.g., ['attn.gqa', 'norm.qk_norm', 'ffn.swiglu']). */
+  traits?: string[]
   defaultDims?: {
     hidden?: number
     layers?: number

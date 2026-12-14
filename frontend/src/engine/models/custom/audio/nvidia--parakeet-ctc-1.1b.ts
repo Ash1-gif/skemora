@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: FastConformer / Conformer ASR (CTC / RNN-T / TDT)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "defaultDims": {
     "vocab": 1025
   },
@@ -31,46 +34,7 @@ export default defineCustomModel({
         "title": "FastConformer / Conformer",
         "detail": "ParakeetForCTC"
       }
-    ],
-    "stageOverrides": {
-      "conf_blk": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Macaron Half-FFN + Relative Self-Attention Backbone",
-            "sublabel": "[B, T/8, D]",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "parakeet-ctc-1.1b Tensor Flow",

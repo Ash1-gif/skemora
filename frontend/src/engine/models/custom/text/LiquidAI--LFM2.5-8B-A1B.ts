@@ -15,6 +15,10 @@ export default defineCustomModel({
     "Subfamily family grammar: Short-Convolution + GQA Hybrid LM (LFM2 / LFM2-MoE / LFM3)",
     "Mixture-of-Experts routing (4/32 experts active)"
   ],
+  "traits": [
+    "attn.gqa",
+    "ffn.moe_shared_routed"
+  ],
   "defaultDims": {
     "hidden": 2048,
     "layers": 24,
@@ -40,46 +44,7 @@ export default defineCustomModel({
         "title": "24 layers / 32 heads (8 KV)",
         "detail": "D=2048 - Lfm2MoeForCausalLM"
       }
-    ],
-    "stageOverrides": {
-      "lfm_attn": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Periodic RoPE GQA & SwiGLU Layers",
-            "sublabel": "D=2048",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "LFM2.5 8B-A1B Tensor Flow",

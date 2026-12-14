@@ -15,6 +15,10 @@ export default defineCustomModel({
     "Subfamily family grammar: Test-Time Recurrent Looped-Depth Transformer (Dory / Inkling-Loop / Huginn)",
     "Mixture-of-Experts routing (8/128 experts active)"
   ],
+  "traits": [
+    "attn.gqa",
+    "ffn.moe_shared_routed"
+  ],
   "defaultDims": {
     "hidden": 2304,
     "layers": 24,
@@ -40,67 +44,7 @@ export default defineCustomModel({
         "title": "24 layers / 24 heads (8 KV)",
         "detail": "D=2304 - Inkling2LoopForConditionalGeneration"
       }
-    ],
-    "stageOverrides": {
-      "loop_pre": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Prelude Context Transformer Layers",
-            "sublabel": "D=2304",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "loop_core": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm",
-            "label": "Pre-RMSNorm + InProj",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Test-Time Weight-Tied Looped Recurrent Core",
-            "sublabel": "D=2304",
-            "kind": "ssm",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Inkling 2 Mini Tensor Flow",

@@ -14,6 +14,9 @@ export default defineCustomModel({
     "12 layers with multi-stage latent tensor pipeline, 12 heads",
     "Subfamily family grammar: Foundation Patched Seq2Seq / Decoder Forecaster (TimesFM / Lag-Llama / TTM)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "layers": 12,
     "heads": 12
@@ -32,83 +35,7 @@ export default defineCustomModel({
         "title": "12 layers / 12 heads",
         "detail": "multi-stage latent tensor pipeline - Foundation Patched Seq2Seq /"
       }
-    ],
-    "stageOverrides": {
-      "ts2s_dec": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Autoregressive Patched Decoder Stack (TimesFM / Lag-Llama)",
-            "sublabel": "[B, N_p, D]",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "ts2s_mix": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Optional Cross-Horizon / Exogenous Feature Refinement",
-            "sublabel": "[B, H_chunk, D]",
-            "kind": "cross_attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Toto-Open-Base-1.0 Tensor Flow",

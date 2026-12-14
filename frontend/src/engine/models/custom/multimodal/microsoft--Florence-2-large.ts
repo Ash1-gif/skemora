@@ -14,6 +14,9 @@ export default defineCustomModel({
     "12 layers with D=1024, 8 heads",
     "Subfamily family grammar: Vision-to-Seq2Seq Encoder-Decoder (Florence-2 / Donut / TrOCR)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 1024,
     "layers": 12,

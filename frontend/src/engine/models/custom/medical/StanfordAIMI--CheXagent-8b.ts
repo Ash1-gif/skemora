@@ -14,6 +14,9 @@ export default defineCustomModel({
     "32 layers with D=4096, 32 heads",
     "Subfamily family grammar: Biomedical Contrastive & Radiology Report VLM (MedCLIP / BioViL / CheXagent)"
   ],
+  "traits": [
+    "attn.gqa"
+  ],
   "defaultDims": {
     "hidden": 4096,
     "layers": 32,
@@ -38,46 +41,7 @@ export default defineCustomModel({
         "title": "32 layers / 32 heads (8 KV)",
         "detail": "D=4096 - CheXagentForConditionalGeneration"
       }
-    ],
-    "stageOverrides": {
-      "rvl_fuse": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Cross-Modal Grounded Radiology Transformer / Causal Decoder",
-            "sublabel": "D=4096",
-            "kind": "cross_attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "CheXagent-8b Tensor Flow",

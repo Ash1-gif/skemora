@@ -14,6 +14,9 @@ export default defineCustomModel({
     "32 layers with D=4096",
     "Subfamily family grammar: Causal Dense LLM Decoder"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "defaultDims": {
     "hidden": 4096,
     "layers": 32,

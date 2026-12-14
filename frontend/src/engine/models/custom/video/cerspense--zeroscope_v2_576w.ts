@@ -14,6 +14,10 @@ export default defineCustomModel({
     "23 layers with D=1024, 16 heads",
     "Subfamily family grammar: Spatio-Temporal Motion U-Net (SVD / AnimateDiff / I2VGenXL)"
   ],
+  "traits": [
+    "attn.mha",
+    "vae.spatial_kl"
+  ],
   "defaultDims": {
     "hidden": 1024,
     "layers": 23,
@@ -37,92 +41,7 @@ export default defineCustomModel({
         "title": "23 layers / 16 heads",
         "detail": "D=1024 - TextToVideoSDPipeline"
       }
-    ],
-    "stageOverrides": {
-      "vunet_down": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "GroupNorm + TimeShift + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Factorized Spatial 2D + 1D Motion U-Net Down",
-            "sublabel": "D=1024",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "sattn",
-            "label": "Spatial Self & Cross-Attn",
-            "kind": "attn"
-          },
-          {
-            "idSuffix": "resample",
-            "label": "2x Strided Downsample Conv",
-            "kind": "pool"
-          }
-        ]
-      },
-      "vunet_up": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "GroupNorm + TimeShift + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Skip-Connected 3D U-Net Up + Denoising Loop",
-            "sublabel": "D=1024",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "sattn",
-            "label": "Spatial Self & Cross-Attn",
-            "kind": "attn"
-          },
-          {
-            "idSuffix": "resample",
-            "label": "2x Nearest Upsample + Skip",
-            "kind": "pool"
-          }
-        ]
-      },
-      "vunet_vae": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Video / Image KL-VAE Decoder",
-            "sublabel": "D=1024",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Zeroscope v2 Tensor Flow",

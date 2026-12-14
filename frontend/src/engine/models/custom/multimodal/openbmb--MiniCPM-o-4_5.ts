@@ -14,6 +14,10 @@ export default defineCustomModel({
     "36 layers with D=4096, 32 heads",
     "Subfamily family grammar: Thinker-Talker Omni Multimodal System (Qwen-Omni)"
   ],
+  "traits": [
+    "attn.gqa",
+    "ffn.swiglu"
+  ],
   "defaultDims": {
     "hidden": 4096,
     "layers": 36,
@@ -38,46 +42,7 @@ export default defineCustomModel({
         "title": "36 layers / 32 heads (8 KV)",
         "detail": "D=4096 - MiniCPMO"
       }
-    ],
-    "stageOverrides": {
-      "omni_thinker": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Omni Thinker Core LLM (Time-Aligned M-RoPE)",
-            "sublabel": "D=4096",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "MiniCPM-o 4.5 Tensor Flow",

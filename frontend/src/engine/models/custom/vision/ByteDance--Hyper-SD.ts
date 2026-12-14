@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Few-Step Consistency & Trajectory Distilled Diffusion (LCM / Turbo / MeanFlow)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Image tensor [B, C, H, W]",
     "outputLabel": "Image features, detections, masks, or synthesized pixels",
@@ -28,61 +31,7 @@ export default defineCustomModel({
         "title": "Few-Step Consistency &",
         "detail": "Few-Step Consistency &"
       }
-    ],
-    "stageOverrides": {
-      "cons_stu": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "GroupNorm + TimeShift + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "1-to-4 Step Distilled UNet/DiT Student Backbone",
-            "sublabel": "[B, C_lat, H/8, W/8]",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "sattn",
-            "label": "Spatial Self & Cross-Attn",
-            "kind": "attn"
-          },
-          {
-            "idSuffix": "resample",
-            "label": "2x Strided Downsample Conv",
-            "kind": "pool"
-          }
-        ]
-      },
-      "cons_out": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "KL-VAE One-Shot Pixel Decoder",
-            "sublabel": "[B, 3, H, W]",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Hyper-SD Tensor Flow",

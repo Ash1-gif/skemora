@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with D=1536",
     "Subfamily family grammar: Tokenized Vision-Language-Action Backbone (OpenVLA / RT-2 / Octo / SmolVLA)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "defaultDims": {
     "hidden": 1536
   },
@@ -31,46 +34,7 @@ export default defineCustomModel({
         "title": "Tokenized",
         "detail": "D=1536 - GR00T_N1"
       }
-    ],
-    "stageOverrides": {
-      "rob_backbone": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Pretrained Vision-Language Causal Backbone Stack (OpenVLA)",
-            "sublabel": "D=1536",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "NVIDIA Isaac GR00T N1 2B Tensor Flow",

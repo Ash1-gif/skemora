@@ -15,6 +15,11 @@ export default defineCustomModel({
     "Subfamily family grammar: Scheduled Hybrid SSM + Attention + MoE (Jamba / Nemotron-H / Falcon-H1)",
     "Mixture-of-Experts routing (22/512 experts active)"
   ],
+  "traits": [
+    "attn.gqa",
+    "ffn.moe_shared_routed",
+    "ssm.selective_scan"
+  ],
   "defaultDims": {
     "hidden": 8192,
     "heads": 64,
@@ -39,67 +44,7 @@ export default defineCustomModel({
         "title": "Scheduled Hybrid SSM / 64 heads (2 KV)",
         "detail": "D=8192 - NemotronHForCausalLM"
       }
-    ],
-    "stageOverrides": {
-      "hyb_mamba": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm",
-            "label": "Pre-RMSNorm + InProj",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Mamba-2 SSM Backbone Layers",
-            "sublabel": "D=8192",
-            "kind": "ssm",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "hyb_attn": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Periodic GQA Attention Layers",
-            "sublabel": "D=8192",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Nemotron 3 Ultra 550B-A55B Tensor Flow",

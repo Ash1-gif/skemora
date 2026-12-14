@@ -14,6 +14,11 @@ export default defineCustomModel({
     "64 layers with D=4096, 128 heads",
     "Subfamily family grammar: Selective State-Space Sequence Model (Mamba / Mamba-2 / Hyena)"
   ],
+  "traits": [
+    "attn.mha",
+    "ffn.swiglu",
+    "ssm.selective_scan"
+  ],
   "defaultDims": {
     "hidden": 4096,
     "layers": 64,
@@ -35,30 +40,7 @@ export default defineCustomModel({
         "title": "64 layers / 128 heads",
         "detail": "D=4096 - Mamba2ForCausalLM"
       }
-    ],
-    "stageOverrides": {
-      "ssm_scan": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm",
-            "label": "Pre-RMSNorm + InProj",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Selective State-Space Scan Block (Mamba / Mamba-2)",
-            "sublabel": "D=4096",
-            "kind": "ssm",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Codestral Mamba 7B Tensor Flow",

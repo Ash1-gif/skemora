@@ -14,6 +14,9 @@ export default defineCustomModel({
     "12 layers with D=768, 12 heads",
     "Subfamily family grammar: Waveform SSL Acoustic Encoder (Wav2Vec2 / WavLM / HuBERT)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 768,
     "layers": 12,
@@ -35,46 +38,7 @@ export default defineCustomModel({
         "title": "12 layers / 12 heads",
         "detail": "D=768 - Wav2Vec2ForCTC"
       }
-    ],
-    "stageOverrides": {
-      "w2v_tr": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Bidirectional Gated Relative-Pos SSL Transformer (WavLM / HuBERT)",
-            "sublabel": "D=768",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "wav2vec 2.0 Base Tensor Flow",

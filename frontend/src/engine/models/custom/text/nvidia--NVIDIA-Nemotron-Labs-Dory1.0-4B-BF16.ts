@@ -14,6 +14,10 @@ export default defineCustomModel({
     "72 layers with D=2560, 16 heads",
     "Subfamily family grammar: Test-Time Recurrent Looped-Depth Transformer (Dory / Inkling-Loop / Huginn)"
   ],
+  "traits": [
+    "attn.gqa",
+    "ffn.swiglu"
+  ],
   "defaultDims": {
     "hidden": 2560,
     "layers": 72,
@@ -37,67 +41,7 @@ export default defineCustomModel({
         "title": "72 layers / 16 heads (4 KV)",
         "detail": "D=2560 - DoryForCausalLM"
       }
-    ],
-    "stageOverrides": {
-      "loop_pre": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Prelude Context Transformer Layers",
-            "sublabel": "D=2560",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "loop_core": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm",
-            "label": "Pre-RMSNorm + InProj",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Test-Time Weight-Tied Looped Recurrent Core",
-            "sublabel": "D=2560",
-            "kind": "ssm",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Dory1.0 4B Tensor Flow",

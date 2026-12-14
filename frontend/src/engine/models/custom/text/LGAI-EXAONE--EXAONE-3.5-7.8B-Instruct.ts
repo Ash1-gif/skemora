@@ -14,6 +14,9 @@ export default defineCustomModel({
     "32 layers with D=4096, 32 heads",
     "Subfamily family grammar: Causal Dense LLM Decoder"
   ],
+  "traits": [
+    "attn.gqa"
+  ],
   "defaultDims": {
     "hidden": 4096,
     "layers": 32,

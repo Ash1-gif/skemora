@@ -14,6 +14,9 @@ export default defineCustomModel({
     "28 layers with D=4096",
     "Subfamily family grammar: Latent U-Net Diffusion (SD 1.5 / SDXL / Kandinsky)"
   ],
+  "traits": [
+    "vae.spatial_kl"
+  ],
   "defaultDims": {
     "hidden": 4096,
     "layers": 28,
@@ -34,123 +37,7 @@ export default defineCustomModel({
         "title": "28 layers",
         "detail": "D=4096 - StableDiffusionXLPipeline"
       }
-    ],
-    "stageOverrides": {
-      "dunet_down": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "GroupNorm + TimeShift + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Multi-Scale U-Net Encoder (ResNet + CrossAttn)",
-            "sublabel": "D=4096",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "sattn",
-            "label": "Spatial Self & Cross-Attn",
-            "kind": "attn"
-          },
-          {
-            "idSuffix": "resample",
-            "label": "2x Strided Downsample Conv",
-            "kind": "pool"
-          }
-        ]
-      },
-      "dunet_mid": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "GroupNorm + TimeShift + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "U-Net Bottleneck Mid-Block",
-            "sublabel": "D=4096",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "sattn",
-            "label": "Spatial Self & Cross-Attn",
-            "kind": "attn"
-          },
-          {
-            "idSuffix": "resample",
-            "label": "Mid-Level Attention Bridge",
-            "kind": "pool"
-          }
-        ]
-      },
-      "dunet_up": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "GroupNorm + TimeShift + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Skip-Connected U-Net Upsample Decoder & Denoise Loop",
-            "sublabel": "D=4096",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "sattn",
-            "label": "Spatial Self & Cross-Attn",
-            "kind": "attn"
-          },
-          {
-            "idSuffix": "resample",
-            "label": "2x Nearest Upsample + Skip",
-            "kind": "pool"
-          }
-        ]
-      },
-      "sd_vae_dec": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "KL-VAE Continuous Latent Decoder",
-            "sublabel": "D=4096",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Kolors Tensor Flow",

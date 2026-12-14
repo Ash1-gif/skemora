@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Linear RNN & Matrix Memory LM (RWKV-7 / xLSTM / RecurrentGemma)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Tokenized sequence [B, S]",
     "outputLabel": "Token logits / contextual embeddings",
@@ -28,30 +31,7 @@ export default defineCustomModel({
         "title": "Linear RNN & Matrix Memory",
         "detail": "RecurrentGemmaForCausalLM"
       }
-    ],
-    "stageOverrides": {
-      "rnn_cell": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm",
-            "label": "Pre-RMSNorm + InProj",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "WKV / RG-LRU / mLSTM Matrix State Cell",
-            "sublabel": "[B, L, D_enc]",
-            "kind": "ssm",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "RecurrentGemma 2B Tensor Flow",

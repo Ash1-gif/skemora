@@ -14,6 +14,9 @@ export default defineCustomModel({
     "12 layers with D=768, 12 heads",
     "Subfamily family grammar: Sub-Quadratic Long-Context Encoder (Longformer / BigBird / Nystrom)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 768,
     "layers": 12,
@@ -36,46 +39,7 @@ export default defineCustomModel({
         "title": "12 layers / 12 heads",
         "detail": "D=768 - Sub-Quadratic Long-Context"
       }
-    ],
-    "stageOverrides": {
-      "eff_attn": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Local Window + Global + Random Sparse Attn",
-            "sublabel": "D=768",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Longformer Tensor Flow",

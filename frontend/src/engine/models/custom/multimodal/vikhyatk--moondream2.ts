@@ -14,6 +14,9 @@ export default defineCustomModel({
     "3 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Spatial-Merger / Pixel-Unshuffle VLM"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Paired Text + Image / Audio / Video / Layout",
     "outputLabel": "Joint representations or autoregressive multimodal tokens",

@@ -14,6 +14,9 @@ export default defineCustomModel({
     "3 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Causal Dense LLM Decoder"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Tokenized sequence [B, S]",
     "outputLabel": "Token logits / contextual embeddings",

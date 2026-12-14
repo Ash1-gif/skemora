@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Volumetric Skip U-Net & 3D SwinUNETR Segmentation (nnU-Net / SwinUNETR / UNETR)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "2D X-ray, 3D CT/MRI volumes, WSI tiles, or EHR timelines",
     "outputLabel": "Diagnostic logits, 3D organ masks, reports, or hazard curves",
@@ -28,71 +31,7 @@ export default defineCustomModel({
         "title": "Volumetric Skip U-Net & 3D",
         "detail": "Volumetric Skip U-Net & 3D"
       }
-    ],
-    "stageOverrides": {
-      "med_enc": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "GroupNorm + TimeShift + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Multi-Scale 3D U-Net / SwinUNETR Hierarchical Encoder Pyramid",
-            "sublabel": "[B, D_bot, d, h, w]",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "sattn",
-            "label": "Spatial Self & Cross-Attn",
-            "kind": "attn"
-          },
-          {
-            "idSuffix": "resample",
-            "label": "2x Strided Downsample Conv",
-            "kind": "pool"
-          }
-        ]
-      },
-      "med_dec": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "GroupNorm + TimeShift + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Deeply Supervised Multi-Resolution 3D Skip Localization Decoder",
-            "sublabel": "[B, C_dec, D, H, W]",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "sattn",
-            "label": "Spatial Self & Cross-Attn",
-            "kind": "attn"
-          },
-          {
-            "idSuffix": "resample",
-            "label": "2x Nearest Upsample + Skip",
-            "kind": "pool"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "MedImageParse Tensor Flow",

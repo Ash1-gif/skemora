@@ -14,6 +14,10 @@ export default defineCustomModel({
     "14 layers with D=640, 10 heads",
     "Subfamily family grammar: FastConformer / Conformer ASR (CTC / RNN-T / TDT)"
   ],
+  "traits": [
+    "attn.mha",
+    "ffn.swiglu"
+  ],
   "defaultDims": {
     "hidden": 640,
     "layers": 14,
@@ -37,46 +41,7 @@ export default defineCustomModel({
         "title": "14 layers / 10 heads (10 KV)",
         "detail": "D=640 - FastConformer / Conformer ASR"
       }
-    ],
-    "stageOverrides": {
-      "conf_blk": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Macaron Half-FFN + Relative Self-Attention Backbone",
-            "sublabel": "D=640",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Moonshine v2 Streaming Tensor Flow",

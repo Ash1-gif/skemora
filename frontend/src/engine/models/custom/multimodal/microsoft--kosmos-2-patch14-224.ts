@@ -14,6 +14,9 @@ export default defineCustomModel({
     "24 layers with D=1024, 16 heads",
     "Subfamily family grammar: Pre-LLM Co-Attention / Merged Vision-Language Encoder (FLAVA / ViLT / Kosmos-2 / BridgeTower)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 1024,
     "layers": 24,
@@ -37,46 +40,7 @@ export default defineCustomModel({
         "title": "24 layers / 16 heads",
         "detail": "D=1024 - Kosmos2ForConditionalGeneration"
       }
-    ],
-    "stageOverrides": {
-      "fvl_fuse": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Co-Attention / Merged Multimodal Fusion Encoder Stack",
-            "sublabel": "D=1024",
-            "kind": "cross_attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Kosmos-2 Tensor Flow",

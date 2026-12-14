@@ -14,6 +14,12 @@ export default defineCustomModel({
     "5 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: 3D-RoPE Spatiotemporal Video Flow DiT (Wan / LTX / CogVideoX / HunyuanVideo)"
   ],
+  "traits": [
+    "attn.dit_adaln",
+    "attn.cross_attn",
+    "pos.rope_3d",
+    "vae.causal_3d"
+  ],
   "diagram2d": {
     "inputLabel": "Video frames [B, C, T, H, W]",
     "outputLabel": "Clip representations, frame tracks, or synthesized video",
@@ -28,100 +34,7 @@ export default defineCustomModel({
         "title": "3D-RoPE Spatiotemporal Video",
         "detail": "3D-RoPE Spatiotemporal Video"
       }
-    ],
-    "stageOverrides": {
-      "vdit_vae_in": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "3D Causal Spatio-Temporal VAE Video Compressor",
-            "sublabel": "[B, C_lat, T/4, H/8, W/8]",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "vdit_blocks": {
-        "innerBlocks": [
-          {
-            "idSuffix": "adaln1",
-            "label": "AdaLN-Zero (t + cond)",
-            "sublabel": "gamma_1, beta_1, alpha_1",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "3D Axial RoPE Spatio-Temporal DiT + Flow Stack",
-            "sublabel": "[B, N_vtok, D]",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "xattn",
-            "label": "Prompt / Cond Cross-Attn",
-            "sublabel": "K, V from conditioner",
-            "kind": "cross_attn"
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "AdaLN Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "SwiGLU / GeGLU FFN",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res3",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "vdit_out": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "3D Causal VAE Video Decoder (+ Audio Vocoder)",
-            "sublabel": "[B, 3, T_vid, H, W]",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "sv3d Tensor Flow",

@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Explicit Anisotropic 3D Gaussian Splatting (3DGS)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Point clouds, voxels, meshes, or multi-view images",
     "outputLabel": "3D pointmaps, Gaussian splats, meshes, or radiance fields",

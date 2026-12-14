@@ -14,6 +14,9 @@ export default defineCustomModel({
     "64 layers with D=5120, 64 heads",
     "Subfamily family grammar: Thinker-Talker Omni Multimodal System (Qwen-Omni)"
   ],
+  "traits": [
+    "attn.gqa"
+  ],
   "defaultDims": {
     "hidden": 5120,
     "layers": 64,
@@ -37,46 +40,7 @@ export default defineCustomModel({
         "title": "64 layers / 64 heads (8 KV)",
         "detail": "D=5120 - Cosmos3ForConditionalGeneration"
       }
-    ],
-    "stageOverrides": {
-      "omni_thinker": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Omni Thinker Core LLM (Time-Aligned M-RoPE)",
-            "sublabel": "D=5120",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "NVIDIA Cosmos3-Super-Text2Image Tensor Flow",

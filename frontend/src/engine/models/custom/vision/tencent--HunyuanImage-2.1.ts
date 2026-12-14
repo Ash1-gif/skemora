@@ -14,6 +14,10 @@ export default defineCustomModel({
     "5 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: MMDiT Rectified Flow Transformer (FLUX / SD3 / QwenImage)"
   ],
+  "traits": [
+    "attn.dit_adaln",
+    "attn.cross_attn"
+  ],
   "diagram2d": {
     "inputLabel": "Image tensor [B, C, H, W]",
     "outputLabel": "Image features, detections, masks, or synthesized pixels",
@@ -28,79 +32,7 @@ export default defineCustomModel({
         "title": "MMDiT Rectified Flow",
         "detail": "MMDiT Rectified Flow"
       }
-    ],
-    "stageOverrides": {
-      "mmdit_joint": {
-        "innerBlocks": [
-          {
-            "idSuffix": "adaln1",
-            "label": "AdaLN-Zero (t + cond)",
-            "sublabel": "gamma_1, beta_1, alpha_1",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Dual-Stream & Single-Stream MMDiT Velocity Stack",
-            "sublabel": "[B, N_img + L_txt, D]",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "xattn",
-            "label": "Prompt / Cond Cross-Attn",
-            "sublabel": "K, V from conditioner",
-            "kind": "cross_attn"
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "AdaLN Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "SwiGLU / GeGLU FFN",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res3",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "mmdit_vae": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "16-Ch Flow KL-VAE Latent Decoder",
-            "sublabel": "[B, 3, H, W]",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "HunyuanImage 2.0 Tensor Flow",

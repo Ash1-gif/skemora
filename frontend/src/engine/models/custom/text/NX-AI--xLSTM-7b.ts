@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline, 8 heads",
     "Subfamily family grammar: Linear RNN & Matrix Memory LM (RWKV-7 / xLSTM / RecurrentGemma)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "heads": 8,
     "vocab": 50304
@@ -32,30 +35,7 @@ export default defineCustomModel({
         "title": "Linear RNN & Matrix / 8 heads",
         "detail": "multi-stage latent tensor pipeline - xLSTMForCausalLM"
       }
-    ],
-    "stageOverrides": {
-      "rnn_cell": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm",
-            "label": "Pre-RMSNorm + InProj",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "WKV / RG-LRU / mLSTM Matrix State Cell",
-            "sublabel": "[B, L, D_enc]",
-            "kind": "ssm",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "xLSTM-7B Tensor Flow",

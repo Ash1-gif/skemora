@@ -14,6 +14,10 @@ export default defineCustomModel({
     "48 layers with D=2048, 16 heads",
     "Subfamily family grammar: Test-Time Recurrent Looped-Depth Transformer (Dory / Inkling-Loop / Huginn)"
   ],
+  "traits": [
+    "attn.mha",
+    "ffn.swiglu"
+  ],
   "defaultDims": {
     "hidden": 2048,
     "layers": 48,
@@ -37,67 +41,7 @@ export default defineCustomModel({
         "title": "48 layers / 16 heads (16 KV)",
         "detail": "D=2048 - OuroForCausalLM"
       }
-    ],
-    "stageOverrides": {
-      "loop_pre": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Prelude Context Transformer Layers",
-            "sublabel": "D=2048",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "loop_core": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm",
-            "label": "Pre-RMSNorm + InProj",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Test-Time Weight-Tied Looped Recurrent Core",
-            "sublabel": "D=2048",
-            "kind": "ssm",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Ouro-Thinking 2.6B Tensor Flow",

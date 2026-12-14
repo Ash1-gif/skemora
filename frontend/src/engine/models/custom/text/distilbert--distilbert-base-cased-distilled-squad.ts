@@ -14,6 +14,9 @@ export default defineCustomModel({
     "3 architectural stages with D=768",
     "Subfamily family grammar: Bidirectional Encoder (Post-LN / Classic)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "defaultDims": {
     "hidden": 768,
     "vocab": 28996,

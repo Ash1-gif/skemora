@@ -14,6 +14,9 @@ export default defineCustomModel({
     "24 layers with D=2048",
     "Subfamily family grammar: Token-Concat MLP VLM (LLaVA / PaliGemma / Gemma 3)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "defaultDims": {
     "hidden": 2048,
     "layers": 24,

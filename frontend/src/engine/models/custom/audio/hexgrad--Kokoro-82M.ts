@@ -14,6 +14,9 @@ export default defineCustomModel({
     "3 layers with D=512",
     "Subfamily family grammar: Neural Vocoder & Harmonic-Plus-iSTFT Synthesis (Kokoro / HiFi-GAN / BigVGAN)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "defaultDims": {
     "hidden": 512,
     "layers": 3

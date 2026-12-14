@@ -17,6 +17,7 @@ import {
   type CustomArchitectureSpec,
   type CustomModelBlueprint,
 } from './models'
+import { collectTraitInsights, type TraitInsight } from './traits'
 import {
   DUAL_ENCODER_ARCHITECTURES,
   ENCODER_ONLY_ARCH_RE,
@@ -331,6 +332,7 @@ export interface ArchSpec {
   subfamilyGraph?: SubfamilyEngineIR | null
   customArch?: CustomArchitectureSpec | null
   customBlueprint?: CustomModelBlueprint | null
+  atomicTraits?: TraitInsight[] | null
   perLayerSchedule?: PerLayerSchedule | null
   quantization?: QuantizationInfo | null
   requires_trust_remote_code?: boolean
@@ -1407,8 +1409,12 @@ function buildDomainArchSpec(
 
 export function applyCustomBlueprintToSpec(spec: ArchSpec, name: string): ArchSpec {
   const bp = getCustomModelBlueprint(name)
-  if (!bp) return spec
+  if (!bp) {
+    spec.atomicTraits = collectTraitInsights(spec)
+    return spec
+  }
   spec.customBlueprint = bp
+  spec.atomicTraits = collectTraitInsights(spec)
   if (!spec.customArch || !spec.customArch.isCustomCurated) {
     spec.customArch = {
       archKey: bp.archKey,

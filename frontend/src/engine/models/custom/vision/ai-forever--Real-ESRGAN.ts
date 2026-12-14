@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Window-Attention PixelShuffle Super-Resolution (Swin2SR / EDSR)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Image tensor [B, C, H, W]",
     "outputLabel": "Image features, detections, masks, or synthesized pixels",
@@ -28,67 +31,7 @@ export default defineCustomModel({
         "title": "Window-Attention",
         "detail": "Window-Attention PixelShuffle"
       }
-    ],
-    "stageOverrides": {
-      "sr_rstb": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Residual Shifted-Window Attention Groups (RSTB)",
-            "sublabel": "[B, H_lr*W_lr, C]",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "sr_up": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "PixelShuffle 2x/4x Sub-Pixel Convolution Upsampler",
-            "sublabel": "[B, C_up, 4*H_lr, 4*W_lr]",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Real-ESRGAN Tensor Flow",

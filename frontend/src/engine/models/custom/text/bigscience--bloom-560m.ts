@@ -14,6 +14,9 @@ export default defineCustomModel({
     "24 layers with multi-stage latent tensor pipeline, 16 heads",
     "Subfamily family grammar: Causal Dense LLM Decoder"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "layers": 24,
     "heads": 16,

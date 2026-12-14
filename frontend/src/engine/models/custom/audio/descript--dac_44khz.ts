@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with D=1024",
     "Subfamily family grammar: Neural Audio Codec (Mimi / EnCodec / DAC / LiquidCodec)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "defaultDims": {
     "hidden": 1024
   },
@@ -31,46 +34,7 @@ export default defineCustomModel({
         "title": "Neural Audio Codec",
         "detail": "D=1024 - DacModel"
       }
-    ],
-    "stageOverrides": {
-      "cod_trans": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Optional Semantic Transformer Bottleneck (Mimi Split-RVQ)",
-            "sublabel": "D=1024",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Descript Audio Codec (DAC) Tensor Flow",

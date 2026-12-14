@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: 12-Lead Cardiac ECG Masked/ResNet Encoder (ECG-FM)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Multi-lead / electrode waveforms [B, C_leads, T]",
     "outputLabel": "Clinical event logits, sleep stages, or neural features",
@@ -28,46 +31,7 @@ export default defineCustomModel({
         "title": "12-Lead Cardiac ECG",
         "detail": "12-Lead Cardiac ECG"
       }
-    ],
-    "stageOverrides": {
-      "ecg_tr": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Rhythm & Beat-Interval Cardiac Transformer Encoder",
-            "sublabel": "[B, T_beat, D]",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "ECG-FM Tensor Flow",

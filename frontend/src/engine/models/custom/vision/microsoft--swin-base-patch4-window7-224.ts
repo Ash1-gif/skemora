@@ -14,6 +14,9 @@ export default defineCustomModel({
     "3 architectural stages with multi-stage latent tensor pipeline, 4 heads",
     "Subfamily family grammar: Hierarchical Spatial Pyramid Vision Transformer"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "heads": 4,
     "resolution": "224x224"

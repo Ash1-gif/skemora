@@ -14,6 +14,9 @@ export default defineCustomModel({
     "32 layers with D=1280, 16 heads",
     "Subfamily family grammar: Thinker-Talker Omni Multimodal System (Qwen-Omni)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 1280,
     "layers": 32,
@@ -34,46 +37,7 @@ export default defineCustomModel({
         "title": "32 layers / 16 heads",
         "detail": "D=1280 - NemotronH_Omni_Reasoning_V3"
       }
-    ],
-    "stageOverrides": {
-      "omni_thinker": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Omni Thinker Core LLM (Time-Aligned M-RoPE)",
-            "sublabel": "D=1280",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Nemotron 3.5 Super VL 120B-A12B Tensor Flow",

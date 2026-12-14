@@ -14,6 +14,11 @@ export default defineCustomModel({
     "26 layers with D=2304, 70 heads",
     "Subfamily family grammar: Linear-Attention DiT & Deep Compression AE (Sana)"
   ],
+  "traits": [
+    "attn.gqa",
+    "attn.dit_adaln",
+    "attn.cross_attn"
+  ],
   "defaultDims": {
     "hidden": 2304,
     "layers": 26,
@@ -38,72 +43,7 @@ export default defineCustomModel({
         "title": "26 layers / 70 heads (4 KV)",
         "detail": "D=2304 - SanaPipeline"
       }
-    ],
-    "stageOverrides": {
-      "sana_dcae_enc": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "DC-AE 32x High-Compression Latent Stem",
-            "sublabel": "D=2304",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "sana_lin": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm",
-            "label": "Pre-RMSNorm + InProj",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "ReLU Linear Attention + Mix-FFN DiT Stack",
-            "sublabel": "D=2304",
-            "kind": "ssm",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "sana_dec": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Flow Velocity Head & PixelShuffle DC-AE Decode",
-            "sublabel": "D=2304",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Sana 1.5 / 1.6B (Linear-Attention DiT) Tensor Flow",

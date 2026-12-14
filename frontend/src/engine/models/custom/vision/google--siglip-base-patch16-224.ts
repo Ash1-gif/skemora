@@ -14,6 +14,9 @@ export default defineCustomModel({
     "3 architectural stages with D=768, 12 heads",
     "Subfamily family grammar: SigLIP NaFlex & Attention-Pool Vision Encoder"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 768,
     "heads": 12,

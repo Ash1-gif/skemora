@@ -14,6 +14,9 @@ export default defineCustomModel({
     "3 architectural stages with D=5120",
     "Subfamily family grammar: Spatial-Merger / Pixel-Unshuffle VLM"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "defaultDims": {
     "hidden": 5120
   },

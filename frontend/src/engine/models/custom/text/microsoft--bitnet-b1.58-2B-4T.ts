@@ -14,6 +14,9 @@ export default defineCustomModel({
     "30 layers with D=2560, 20 heads",
     "Subfamily family grammar: 1.58-Bit Ternary Weight {-1, 0, +1} LLM (BitNet b1.58)"
   ],
+  "traits": [
+    "attn.gqa"
+  ],
   "defaultDims": {
     "hidden": 2560,
     "layers": 30,
@@ -37,46 +40,7 @@ export default defineCustomModel({
         "title": "30 layers / 20 heads (5 KV)",
         "detail": "D=2560 - BitNetForCausalLM"
       }
-    ],
-    "stageOverrides": {
-      "bit_lin": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "1.58-Bit Ternary BitLinear {-1, 0, +1} Stack",
-            "sublabel": "D=2560",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "BitNet 1.58-bit Ternary LLM Tensor Flow",

@@ -14,6 +14,9 @@ export default defineCustomModel({
     "3 layers with D=128, 1 heads",
     "Subfamily family grammar: Return-Conditioned Trajectory Transformer & Offline RL (Decision Transformer / IQL)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 128,
     "layers": 3,
@@ -35,46 +38,7 @@ export default defineCustomModel({
         "title": "3 layers / 1 heads",
         "detail": "D=128 - DecisionTransformerModel"
       }
-    ],
-    "stageOverrides": {
-      "dt_gpt": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Causal GPT-Style Return-Conditioned Trajectory Transformer (DT)",
-            "sublabel": "D=128",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Decision Transformer Tensor Flow",

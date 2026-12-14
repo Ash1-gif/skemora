@@ -14,6 +14,9 @@ export default defineCustomModel({
     "2 layers with D=512",
     "Subfamily family grammar: Continuous KL-VAE / Tiny-VAE Spatial Autoencoder"
   ],
+  "traits": [
+    "vae.spatial_kl"
+  ],
   "defaultDims": {
     "hidden": 512,
     "layers": 2,
@@ -33,51 +36,7 @@ export default defineCustomModel({
         "title": "2 layers",
         "detail": "D=512 - AutoencoderKL"
       }
-    ],
-    "stageOverrides": {
-      "vae_enc": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Multi-Resolution ResNet Conv Encoder (8x Down)",
-            "sublabel": "D=512",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "vae_dec": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Symmetric Up-Block ResNet Pixel Decoder",
-            "sublabel": "D=512",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "sdxl-vae-fp16-fix Tensor Flow",

@@ -14,6 +14,10 @@ export default defineCustomModel({
     "22 layers with D=3072, 48 heads",
     "Subfamily family grammar: Sparse Mixture-of-Experts LLM"
   ],
+  "traits": [
+    "attn.gqa",
+    "ffn.swiglu"
+  ],
   "defaultDims": {
     "hidden": 3072,
     "layers": 22,

@@ -14,6 +14,9 @@ export default defineCustomModel({
     "6 layers with D=256, 2 heads",
     "Subfamily family grammar: Sub-Quadratic Long-Context Encoder (Longformer / BigBird / Nystrom)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 256,
     "layers": 6,
@@ -36,46 +39,7 @@ export default defineCustomModel({
         "title": "6 layers / 2 heads",
         "detail": "D=256 - ReformerModelWithLMHead"
       }
-    ],
-    "stageOverrides": {
-      "eff_attn": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Local Window + Global + Random Sparse Attn",
-            "sublabel": "D=256",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Reformer Tensor Flow",

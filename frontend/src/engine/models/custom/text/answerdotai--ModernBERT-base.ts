@@ -14,6 +14,9 @@ export default defineCustomModel({
     "22 layers with D=768, 12 heads",
     "Subfamily family grammar: Bidirectional RoPE Encoder"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 768,
     "layers": 22,

@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: 4D All-Pairs Correlation + Iterative Tracker (RAFT / CoTracker / TAPIR)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Image tensor [B, C, H, W]",
     "outputLabel": "Image features, detections, masks, or synthesized pixels",
@@ -28,30 +31,7 @@ export default defineCustomModel({
         "title": "4D All-Pairs Correlation +",
         "detail": "4D All-Pairs Correlation +"
       }
-    ],
-    "stageOverrides": {
-      "flw_iter": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm",
-            "label": "Pre-RMSNorm + InProj",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Recurrent ConvGRU Iterative Flow Refiner",
-            "sublabel": "[B, 2, H/8, W/8]",
-            "kind": "ssm",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "VideoCrafter2 Tensor Flow",

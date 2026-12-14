@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Gigapixel Whole-Slide MIL Transformer (Prov-GigaPath / HIPT / UNI)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "2D X-ray, 3D CT/MRI volumes, WSI tiles, or EHR timelines",
     "outputLabel": "Diagnostic logits, 3D organ masks, reports, or hazard curves",
@@ -28,46 +31,7 @@ export default defineCustomModel({
         "title": "Gigapixel Whole-Slide MIL",
         "detail": "Gigapixel Whole-Slide MIL"
       }
-    ],
-    "stageOverrides": {
-      "wsi_slide": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Slide-Level LongNet / Spatial Slide Transformer (Prov-GigaPath / CHIEF)",
-            "sublabel": "[N_tiles, D_slide]",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Virchow2 Tensor Flow",

@@ -14,6 +14,9 @@ export default defineCustomModel({
     "1 layers with D=256, 8 heads",
     "Subfamily family grammar: Modular Document OCR & Layout Suite (PP-OCRv5 / DocLayout)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 256,
     "layers": 1,
@@ -34,46 +37,7 @@ export default defineCustomModel({
         "title": "1 layers / 8 heads",
         "detail": "D=256 - PPDocLayoutV3ForObjectDetection"
       }
-    ],
-    "stageOverrides": {
-      "pocr_neck": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "CTCL / Transformer Feature Sequence & Layout FPN",
-            "sublabel": "D=256",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "PP-DocLayout V3 (Document Layout Analysis) Tensor Flow",

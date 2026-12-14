@@ -14,6 +14,9 @@ export default defineCustomModel({
     "36 layers with D=5120, 40 heads",
     "Subfamily family grammar: Causal Parallel-Block LLM"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 5120,
     "layers": 36,

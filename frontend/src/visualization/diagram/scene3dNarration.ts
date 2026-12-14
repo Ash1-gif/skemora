@@ -1,4 +1,5 @@
 import { deltaAt, isLayerMoe, type ArchSpec } from '../../engine/spec'
+import { matchTraitInsightForStage } from '../../engine/traits'
 import type { FlowStage, VisionPatchGrid } from '../../engine/semantic/flowSimulation'
 import type { AtlasRole } from './scene3dModels'
 
@@ -74,9 +75,19 @@ export function narrateStage(stage: FlowStage, ctx: NarrationCtx): StageNarratio
               : []),
           ]
         : []
+    const traitInsight = matchTraitInsightForStage(
+      spec,
+      stage.id,
+      stage.animationKind,
+      stage.richMeta.componentKind
+    )
+    const insightLines =
+      traitInsight && !stageOverride?.summary
+        ? [`[${traitInsight.metricBadge}] ${traitInsight.contrastSummary}`]
+        : []
     const body = stageOverride?.summary
-      ? [stageOverride.summary, ...stage.richMeta.body.slice(1)]
-      : stage.richMeta.body
+      ? [stageOverride.summary, ...(traitInsight ? [`[${traitInsight.metricBadge}] ${traitInsight.contrastSummary}`] : []), ...stage.richMeta.body.slice(1)]
+      : [...stage.richMeta.body, ...insightLines]
     return {
       chapter: bp
         ? `${bp.displayName} · ${stage.richMeta.chapter}`
@@ -86,7 +97,7 @@ export function narrateStage(stage: FlowStage, ctx: NarrationCtx): StageNarratio
       headline: stageOverride?.headline || stage.richMeta.headline,
       body: [...customContext, ...body, ...matchedLine],
       legend: stage.richMeta.legend,
-      analogy: stageOverride?.intuition || stage.richMeta.analogy,
+      analogy: stageOverride?.intuition || stage.richMeta.analogy || traitInsight?.formula,
     }
   }
 

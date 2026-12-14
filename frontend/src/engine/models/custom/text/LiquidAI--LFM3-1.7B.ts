@@ -14,6 +14,9 @@ export default defineCustomModel({
     "24 layers with D=2048, 16 heads",
     "Subfamily family grammar: Short-Convolution + GQA Hybrid LM (LFM2 / LFM2-MoE / LFM3)"
   ],
+  "traits": [
+    "attn.gqa"
+  ],
   "defaultDims": {
     "hidden": 2048,
     "layers": 24,
@@ -37,46 +40,7 @@ export default defineCustomModel({
         "title": "24 layers / 16 heads (4 KV)",
         "detail": "D=2048 - Lfm3ForCausalLM"
       }
-    ],
-    "stageOverrides": {
-      "lfm_attn": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Periodic RoPE GQA & SwiGLU Layers",
-            "sublabel": "D=2048",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "LFM3 1.7B Tensor Flow",

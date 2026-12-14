@@ -15,6 +15,10 @@ export default defineCustomModel({
     "Subfamily family grammar: Sparse Indexer & Hyper-Connection LLM",
     "Mixture-of-Experts routing (6/384 experts active)"
   ],
+  "traits": [
+    "attn.mqa",
+    "ffn.moe_shared_routed"
+  ],
   "defaultDims": {
     "hidden": 7168,
     "layers": 61,

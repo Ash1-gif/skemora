@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Biomedical Contrastive & Radiology Report VLM (MedCLIP / BioViL / CheXagent)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "2D X-ray, 3D CT/MRI volumes, WSI tiles, or EHR timelines",
     "outputLabel": "Diagnostic logits, 3D organ masks, reports, or hazard curves",
@@ -28,46 +31,7 @@ export default defineCustomModel({
         "title": "Biomedical Contrastive &",
         "detail": "Biomedical Contrastive &"
       }
-    ],
-    "stageOverrides": {
-      "rvl_fuse": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Cross-Modal Grounded Radiology Transformer / Causal Decoder",
-            "sublabel": "[B, S, D]",
-            "kind": "cross_attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "MedImageInsight Tensor Flow",

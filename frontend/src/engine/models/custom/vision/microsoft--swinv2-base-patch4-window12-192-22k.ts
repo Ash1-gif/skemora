@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 layers with D=768, 4 heads",
     "Subfamily family grammar: Hierarchical Spatial Pyramid Vision Transformer"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 768,
     "layers": 4,

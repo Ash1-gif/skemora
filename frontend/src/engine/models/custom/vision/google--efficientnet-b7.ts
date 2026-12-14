@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with D=2560",
     "Subfamily family grammar: Depthwise Separable / Mobile Hybrid CNN (MobileNet / EfficientNet)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "defaultDims": {
     "hidden": 2560,
     "resolution": "600x600"

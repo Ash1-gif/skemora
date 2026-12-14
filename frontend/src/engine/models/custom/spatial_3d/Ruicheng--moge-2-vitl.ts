@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Feed-Forward Multi-View 3D Reconstruction (DUSt3R / MASt3R / VGGT)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Point clouds, voxels, meshes, or multi-view images",
     "outputLabel": "3D pointmaps, Gaussian splats, meshes, or radiance fields",
@@ -28,46 +31,7 @@ export default defineCustomModel({
         "title": "Feed-Forward Multi-View 3D",
         "detail": "Feed-Forward Multi-View 3D"
       }
-    ],
-    "stageOverrides": {
-      "mv3d_xview": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Cross-View Alternating Frame & Global Epipolar Attention (DUSt3R / VGGT)",
-            "sublabel": "[B, N_views*N_p, D]",
-            "kind": "cross_attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "moge-2-vitl Tensor Flow",

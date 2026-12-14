@@ -15,6 +15,10 @@ export default defineCustomModel({
     "Subfamily family grammar: Token-Concat MLP VLM (LLaVA / PaliGemma / Gemma 3)",
     "Mixture-of-Experts routing (8/128 experts active)"
   ],
+  "traits": [
+    "attn.gqa",
+    "ffn.moe_shared_routed"
+  ],
   "defaultDims": {
     "hidden": 4096,
     "layers": 32,

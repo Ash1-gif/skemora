@@ -14,6 +14,9 @@ export default defineCustomModel({
     "5 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Thinker-Talker Omni Multimodal System (Qwen-Omni)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Paired Text + Image / Audio / Video / Layout",
     "outputLabel": "Joint representations or autoregressive multimodal tokens",
@@ -28,46 +31,7 @@ export default defineCustomModel({
         "title": "Thinker-Talker Omni",
         "detail": "Qwen3OmniMoeForConditionalGene"
       }
-    ],
-    "stageOverrides": {
-      "omni_thinker": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Omni Thinker Core LLM (Time-Aligned M-RoPE)",
-            "sublabel": "[B, S_omni, D]",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Qwen2.5-Omni / Qwen3-Omni (Thinker-Talker) Tensor Flow",

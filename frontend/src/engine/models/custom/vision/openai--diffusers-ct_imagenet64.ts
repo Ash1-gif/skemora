@@ -14,6 +14,9 @@ export default defineCustomModel({
     "3 layers with D=768",
     "Subfamily family grammar: Few-Step Consistency & Trajectory Distilled Diffusion (LCM / Turbo / MeanFlow)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "defaultDims": {
     "hidden": 768,
     "layers": 3,
@@ -33,61 +36,7 @@ export default defineCustomModel({
         "title": "3 layers",
         "detail": "D=768 - ConsistencyModelPipeline"
       }
-    ],
-    "stageOverrides": {
-      "cons_stu": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "GroupNorm + TimeShift + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "1-to-4 Step Distilled UNet/DiT Student Backbone",
-            "sublabel": "D=768",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "sattn",
-            "label": "Spatial Self & Cross-Attn",
-            "kind": "attn"
-          },
-          {
-            "idSuffix": "resample",
-            "label": "2x Strided Downsample Conv",
-            "kind": "pool"
-          }
-        ]
-      },
-      "cons_out": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "KL-VAE One-Shot Pixel Decoder",
-            "sublabel": "D=768",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Consistency Models Tensor Flow",

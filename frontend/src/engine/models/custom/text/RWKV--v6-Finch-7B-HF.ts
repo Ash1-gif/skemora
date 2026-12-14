@@ -14,6 +14,9 @@ export default defineCustomModel({
     "32 layers with D=4096, 64 heads",
     "Subfamily family grammar: Linear RNN & Matrix Memory LM (RWKV-7 / xLSTM / RecurrentGemma)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 4096,
     "layers": 32,
@@ -34,30 +37,7 @@ export default defineCustomModel({
         "title": "32 layers / 64 heads",
         "detail": "D=4096 - Rwkv6ForCausalLM"
       }
-    ],
-    "stageOverrides": {
-      "rnn_cell": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm",
-            "label": "Pre-RMSNorm + InProj",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "WKV / RG-LRU / mLSTM Matrix State Cell",
-            "sublabel": "D=4096",
-            "kind": "ssm",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "RWKV-6 Finch 7B Tensor Flow",

@@ -15,6 +15,11 @@ export default defineCustomModel({
     "Subfamily family grammar: Hybrid Linear Attention + Causal GQA",
     "Mixture-of-Experts routing (2/256 experts active)"
   ],
+  "traits": [
+    "attn.mla",
+    "ffn.moe_shared_routed",
+    "attn.gated_deltanet"
+  ],
   "defaultDims": {
     "hidden": 2304,
     "layers": 27,

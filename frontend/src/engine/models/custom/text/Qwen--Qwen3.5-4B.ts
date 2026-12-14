@@ -14,6 +14,10 @@ export default defineCustomModel({
     "32 layers with D=2560, 16 heads",
     "Subfamily family grammar: Hybrid Linear Attention + Causal GQA"
   ],
+  "traits": [
+    "attn.gqa",
+    "attn.gated_deltanet"
+  ],
   "defaultDims": {
     "hidden": 2560,
     "layers": 32,

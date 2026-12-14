@@ -14,6 +14,9 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Action-Conditioned Frame Diffusion Simulator (DIAMOND / GameNGen)"
   ],
+  "traits": [
+    "norm.rmsnorm"
+  ],
   "diagram2d": {
     "inputLabel": "Observation history + latent/discrete agent actions",
     "outputLabel": "Predicted future latent states, rollouts, or rewards",
@@ -28,40 +31,7 @@ export default defineCustomModel({
         "title": "Action-Conditioned Frame",
         "detail": "Action-Conditioned Frame"
       }
-    ],
-    "stageOverrides": {
-      "dmnd_unet": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "GroupNorm + TimeShift + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Action-Conditioned Diffusion UNet (Fast 3-Step Sampling World Engine)",
-            "sublabel": "[B, C_out, H, W]",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "sattn",
-            "label": "Spatial Self & Cross-Attn",
-            "kind": "attn"
-          },
-          {
-            "idSuffix": "resample",
-            "label": "2x Strided Downsample Conv",
-            "kind": "pool"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "Decart Oasis 500M Tensor Flow",

@@ -14,6 +14,9 @@ export default defineCustomModel({
     "3 layers with D=128, 16 heads",
     "Subfamily family grammar: Channel-Independent Patch Transformer (PatchTST)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 128,
     "layers": 3,
@@ -34,46 +37,7 @@ export default defineCustomModel({
         "title": "3 layers / 16 heads",
         "detail": "D=128 - PatchTSTForPrediction"
       }
-    ],
-    "stageOverrides": {
-      "ptst_enc": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Shared Bidirectional PatchTST Transformer Encoder",
-            "sublabel": "D=128",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "PatchTST Tensor Flow",

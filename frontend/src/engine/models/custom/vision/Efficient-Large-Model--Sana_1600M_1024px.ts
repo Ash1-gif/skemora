@@ -14,6 +14,10 @@ export default defineCustomModel({
     "4 architectural stages with multi-stage latent tensor pipeline",
     "Subfamily family grammar: Linear-Attention DiT & Deep Compression AE (Sana)"
   ],
+  "traits": [
+    "attn.dit_adaln",
+    "attn.cross_attn"
+  ],
   "diagram2d": {
     "inputLabel": "Image tensor [B, C, H, W]",
     "outputLabel": "Image features, detections, masks, or synthesized pixels",
@@ -28,72 +32,7 @@ export default defineCustomModel({
         "title": "Linear-Attention DiT & Deep",
         "detail": "Linear-Attention DiT & Deep"
       }
-    ],
-    "stageOverrides": {
-      "sana_dcae_enc": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "DC-AE 32x High-Compression Latent Stem",
-            "sublabel": "[B, 32, H/32, W/32]",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "sana_lin": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm",
-            "label": "Pre-RMSNorm + InProj",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "ReLU Linear Attention + Mix-FFN DiT Stack",
-            "sublabel": "[B, N_tok, D]",
-            "kind": "ssm",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "sana_dec": {
-        "innerBlocks": [
-          {
-            "idSuffix": "gn",
-            "label": "Channel GroupNorm + SiLU",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Flow Velocity Head & PixelShuffle DC-AE Decode",
-            "sublabel": "[B, 3, H, W]",
-            "kind": "conv",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "NVIDIA Sana 1.6B Tensor Flow",

@@ -14,6 +14,9 @@ export default defineCustomModel({
     "36 layers with D=2560, 40 heads",
     "Subfamily family grammar: Evolutionary Protein Sequence & Multi-Track LM (ESM-2 / ESM-C / ESM3 / ProGen2)"
   ],
+  "traits": [
+    "attn.mha"
+  ],
   "defaultDims": {
     "hidden": 2560,
     "layers": 36,
@@ -36,46 +39,7 @@ export default defineCustomModel({
         "title": "36 layers / 40 heads",
         "detail": "D=2560 - EsmForProteinFolding"
       }
-    ],
-    "stageOverrides": {
-      "bio_trunk": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Bidirectional Evolutionary Protein Transformer (ESM-2 / ESM-C)",
-            "sublabel": "D=2560",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "ESMFold v1 Tensor Flow",

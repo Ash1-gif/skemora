@@ -15,6 +15,10 @@ export default defineCustomModel({
     "Subfamily family grammar: Multi-Head Latent Attention (MLA) MoE LLM",
     "Mixture-of-Experts routing (8/128 experts active)"
   ],
+  "traits": [
+    "attn.mla",
+    "ffn.moe_shared_routed"
+  ],
   "defaultDims": {
     "hidden": 4096,
     "layers": 32,

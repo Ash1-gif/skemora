@@ -15,6 +15,10 @@ export default defineCustomModel({
     "Subfamily family grammar: Dual/Multi-Vision Tower VLM (Unlimited-OCR / DeepSeek-VL2)",
     "Mixture-of-Experts routing (6/64 experts active)"
   ],
+  "traits": [
+    "attn.mha",
+    "ffn.moe_shared_routed"
+  ],
   "defaultDims": {
     "hidden": 1280,
     "layers": 12,
@@ -41,83 +45,7 @@ export default defineCustomModel({
         "title": "12 layers / 10 heads (10 KV)",
         "detail": "D=1280 - DeepseekOCRForCausalLM"
       }
-    ],
-    "stageOverrides": {
-      "mv_sem": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Semantic ViT Tower (SigLIP / CLIP High-Level Semantics)",
-            "sublabel": "D=1280",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      },
-      "mv_fuse": {
-        "innerBlocks": [
-          {
-            "idSuffix": "norm1",
-            "label": "Pre-LayerNorm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "hero",
-            "label": "Cross-Tower Feature Concatenation & Causal LLM Decoder",
-            "sublabel": "D=1280",
-            "kind": "attn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res1",
-            "label": "+",
-            "kind": "residual"
-          },
-          {
-            "idSuffix": "norm2",
-            "label": "Pre-FFN Norm",
-            "kind": "norm"
-          },
-          {
-            "idSuffix": "ffn",
-            "label": "Feed Forward MLP",
-            "kind": "ffn",
-            "expandable": true
-          },
-          {
-            "idSuffix": "res2",
-            "label": "+",
-            "kind": "residual"
-          }
-        ]
-      }
-    }
+    ]
   },
   "atlas3d": {
     "focusLabel": "DeepSeek-OCR Tensor Flow",

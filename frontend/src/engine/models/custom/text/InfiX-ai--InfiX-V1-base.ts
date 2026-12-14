@@ -15,6 +15,10 @@ export default defineCustomModel({
     "Subfamily family grammar: Causal Dense LLM Decoder",
     "Mixture-of-Experts routing (13/288 experts active)"
   ],
+  "traits": [
+    "attn.gqa",
+    "ffn.moe_shared_routed"
+  ],
   "defaultDims": {
     "hidden": 4096,
     "layers": 42,

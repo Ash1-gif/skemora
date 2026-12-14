@@ -270,6 +270,7 @@ describe('Hierarchical 3-Tier Engine (Family -> Subfamily -> Modular Architectur
         const spec = parseConfig(rawCfg, bp.repoId)
         expect(spec.customBlueprint?.slug).toBe(bp.slug)
         expect(spec.customArch?.isCustomCurated).toBe(true)
+        expect((spec.atomicTraits ?? []).length).toBeGreaterThanOrEqual(1)
 
         const tree = buildSemanticTree(spec, [], 0, 0)
         const layout = computeDiagramLayout(tree, spec, state1)

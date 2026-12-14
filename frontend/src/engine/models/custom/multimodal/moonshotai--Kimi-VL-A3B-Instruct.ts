@@ -15,6 +15,10 @@ export default defineCustomModel({
     "Subfamily family grammar: Spatial-Merger / Pixel-Unshuffle VLM",
     "Mixture-of-Experts routing (6/64 experts active)"
   ],
+  "traits": [
+    "attn.mha",
+    "ffn.moe_shared_routed"
+  ],
   "defaultDims": {
     "hidden": 2048,
     "layers": 27,

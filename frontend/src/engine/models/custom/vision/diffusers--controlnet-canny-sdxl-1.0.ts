@@ -1,0 +1,155 @@
+import { defineCustomModel } from '../defineCustomModel'
+
+export default defineCustomModel({
+  "repoId": "diffusers/controlnet-canny-sdxl-1.0",
+  "archKey": "diffusers_controlnet_canny_sdxl_1_0_arch",
+  "family": "vision",
+  "subfamilyId": "vision.diffusion_spatial_control_adapters",
+  "priority": "P3",
+  "displayName": "controlnet-canny-sdxl-1.0",
+  "paperOrFamily": "diffusers - Zero-Conv Spatial Control & Adapter Branch (ControlNet / T2I)",
+  "summary": "controlnet-canny-sdxl-1.0 (diffusers/controlnet-canny-sdxl-1.0) implements Zero-Conv Spatial Control & Adapter Branch (ControlNet / T2I) via ControlNetModel (2 layers, D=2048; 48,449 HF downloads).",
+  "mechanisms": [
+    "ControlNetModel backbone (ControlNetModel)",
+    "2 layers with D=2048",
+    "Subfamily family grammar: Zero-Conv Spatial Control & Adapter Branch (ControlNet / T2I)"
+  ],
+  "defaultDims": {
+    "hidden": 2048,
+    "layers": 2
+  },
+  "diagram2d": {
+    "inputLabel": "Image tensor [B, C, H, W]",
+    "outputLabel": "Image features, detections, masks, or synthesized pixels",
+    "leftCallouts": [
+      {
+        "title": "Pipeline Class",
+        "detail": "ControlNetModel"
+      }
+    ],
+    "rightCallouts": [
+      {
+        "title": "2 layers",
+        "detail": "D=2048 - ControlNetModel"
+      }
+    ],
+    "stageOverrides": {
+      "ctrl_branch": {
+        "innerBlocks": [
+          {
+            "idSuffix": "gn",
+            "label": "GroupNorm + TimeShift + SiLU",
+            "kind": "norm"
+          },
+          {
+            "idSuffix": "hero",
+            "label": "Trainable Control Encoder Copy + Zero-Convs",
+            "sublabel": "D=2048",
+            "kind": "conv",
+            "expandable": true
+          },
+          {
+            "idSuffix": "res1",
+            "label": "+",
+            "kind": "residual"
+          },
+          {
+            "idSuffix": "sattn",
+            "label": "Spatial Self & Cross-Attn",
+            "kind": "attn"
+          },
+          {
+            "idSuffix": "resample",
+            "label": "2x Strided Downsample Conv",
+            "kind": "pool"
+          }
+        ]
+      },
+      "ctrl_inject": {
+        "innerBlocks": [
+          {
+            "idSuffix": "gn",
+            "label": "GroupNorm + TimeShift + SiLU",
+            "kind": "norm"
+          },
+          {
+            "idSuffix": "hero",
+            "label": "Locked Base Decoder Skip Injection & VAE Decode",
+            "sublabel": "D=2048",
+            "kind": "conv",
+            "expandable": true
+          },
+          {
+            "idSuffix": "res1",
+            "label": "+",
+            "kind": "residual"
+          },
+          {
+            "idSuffix": "sattn",
+            "label": "Spatial Self & Cross-Attn",
+            "kind": "attn"
+          },
+          {
+            "idSuffix": "resample",
+            "label": "2x Nearest Upsample + Skip",
+            "kind": "pool"
+          }
+        ]
+      }
+    }
+  },
+  "atlas3d": {
+    "focusLabel": "controlnet-canny-sdxl-1.0 Tensor Flow",
+    "layoutStyle": "hourglass_unet",
+    "stages": [
+      {
+        "stageId": "ctrl_hint",
+        "archetype": "vision_vit"
+      },
+      {
+        "stageId": "ctrl_time",
+        "archetype": "prompt_enc"
+      },
+      {
+        "stageId": "ctrl_branch",
+        "archetype": "unet_pyramid",
+        "skipToStageId": "ctrl_inject",
+        "bridgeLabel": "U-Net Skip Residuals"
+      },
+      {
+        "stageId": "ctrl_inject",
+        "archetype": "unet_pyramid"
+      }
+    ]
+  },
+  "liveExplanation": {
+    "tourTitle": "controlnet-canny-sdxl-1.0 Live Walkthrough",
+    "focusSummary": "Traces controlnet-canny-sdxl-1.0 across Zero-Conv Spatial Control & Adapter Branch (ControlNet / T2I) (2 layers, D=2048).",
+    "stageNarrations": {
+      "ctrl_hint": {
+        "headline": "controlnet-canny-sdxl-1.0: Spatial Hint Conv Embed (Canny / Depth / Pose)",
+        "summary": "Downsamples pixel-space control signals (Canny edges, depth maps, OpenPose skeletons) into latent spatial resolution. Configured on controlnet-canny-sdxl-1.0 (D=2048).",
+        "formula": "h_cond = ZeroConv(ConvDown_8x(HintImage))",
+        "intuition": "Transforms activations along HINT CONV inside Zero-Conv Spatial Control & Adapter Branch (ControlNet / T2I)."
+      },
+      "ctrl_time": {
+        "headline": "controlnet-canny-sdxl-1.0: Diffusion Timestep & Prompt Conditioning",
+        "summary": "Conditioning stream synchronized with base diffusion timestep t and prompt embeddings. Configured on controlnet-canny-sdxl-1.0 (D=2048).",
+        "formula": "t_emb = MLP(Sinusoid(t))",
+        "intuition": "Transforms activations along TIME + TEXT inside Zero-Conv Spatial Control & Adapter Branch (ControlNet / T2I)."
+      },
+      "ctrl_branch": {
+        "headline": "controlnet-canny-sdxl-1.0: Trainable Control Encoder Copy + Zero-Convs",
+        "summary": "Clones base encoder weights and passes each resolution output through zero-initialized 1x1 convolutions so structure adds cleanly without noise. Configured on controlnet-canny-sdxl-1.0 (D=2048).",
+        "formula": "r_s = Conv_{1x1, W=0, b=0}(ControlBlock_s(z_t + h_cond, c_txt))",
+        "intuition": "Transforms activations along ZERO-CONV COPY inside Zero-Conv Spatial Control & Adapter Branch (ControlNet / T2I)."
+      },
+      "ctrl_inject": {
+        "headline": "controlnet-canny-sdxl-1.0: Locked Base Decoder Skip Injection & VAE Decode",
+        "summary": "Injects weighted zero-conv control residuals into the frozen base U-Net/DiT decoder across denoising steps. Configured on controlnet-canny-sdxl-1.0 (D=2048).",
+        "formula": "h_dec_s = BaseDec_s(h_up_s + lambda_ctrl * r_s)",
+        "intuition": "Transforms activations along BASE INJECT + VAE inside Zero-Conv Spatial Control & Adapter Branch (ControlNet / T2I)."
+      }
+    }
+  }
+})

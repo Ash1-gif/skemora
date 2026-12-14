@@ -1,4 +1,5 @@
 import { parseConfig, verifySpecAgainstTensors, UnsupportedConfigError, type ArchSpec } from '../../engine/spec'
+import { loadCustomModelBlueprint } from '../../engine/models'
 import { buildStructuralArchSpec } from '../../engine/structural/structuralGraph'
 import { getLocalCheckpoint } from '../../engine/structural/localCheckpoint'
 import { annotate } from '../../graph/mapping'
@@ -181,6 +182,7 @@ async function tryFetchJson(url: string): Promise<Record<string, any> | null> {
 }
 
 async function resolveArchOrStructural(modelId: string): Promise<ArchSpec> {
+  await loadCustomModelBlueprint(modelId)
   const localBundle = getLocalCheckpoint(modelId)
   if (modelId.startsWith('local/') && !localBundle) {
     throw new HuggingFaceApiError(

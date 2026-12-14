@@ -14,6 +14,25 @@ export default defineConfig({
           if (id.includes('/node_modules/react/') || id.includes('/node_modules/react-dom/') || id.includes('\\node_modules\\react\\') || id.includes('\\node_modules\\react-dom\\')) {
             return 'vendor-react'
           }
+          if (id.includes('/engine/models/custom/') || id.includes('\\engine\\models\\custom\\')) {
+            const norm = id.replace(/\\/g, '/')
+            const segs = norm.split('/engine/models/custom/')[1]?.split('/') ?? []
+            if (segs.length >= 2) {
+              const fam = segs[0]
+              const file = segs[1].toLowerCase()
+              const c = file[0] ?? 'z'
+              if (fam === 'text') {
+                if (c < 'h') return 'custom-models-text-a'
+                if (c < 'q') return 'custom-models-text-b'
+                return 'custom-models-text-c'
+              }
+              if (fam === 'vision' || fam === 'audio' || fam === 'multimodal') {
+                return `custom-models-${fam}-${c < 'm' ? 'a' : 'b'}`
+              }
+              return `custom-models-${fam}`
+            }
+            return 'custom-models-core'
+          }
           if (id.includes('/engine/domains/subfamilies/') || id.includes('\\engine\\domains\\subfamilies\\')) {
             const fname = id.split(/[\\/]/).pop() ?? ''
             return fname < 's' ? 'engine-domains-subfamilies-a' : 'engine-domains-subfamilies-b'

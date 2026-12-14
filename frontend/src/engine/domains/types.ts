@@ -304,6 +304,35 @@ export interface SubfamilyCatalogEntry {
   stages?: TopologyStageTemplate[]
 }
 
+export type Atlas3DArchetype =
+  | 'transformer_gqa'
+  | 'transformer_mla'
+  | 'dit_adaln'
+  | 'unet_pyramid'
+  | 'vae_causal_3d'
+  | 'mel_conformer'
+  | 'rvq_codec'
+  | 'flow_tts'
+  | 'vision_vit'
+  | 'cross_attn_cond'
+  | 'prompt_enc'
+  | 'ssm_scan'
+  | 'linear_deltanet'
+  | 'pairformer'
+  | 'fno_spectral'
+  | 'point_triplane'
+  | 'vla_action'
+  | 'moe_router'
+
+export interface Custom2DInnerBlock {
+  idSuffix: string
+  label: string
+  sublabel?: string
+  kind: 'norm' | 'attn' | 'cross_attn' | 'ffn' | 'moe' | 'conv' | 'pool' | 'proj' | 'residual' | 'ssm' | 'scheduler'
+  shape?: string
+  expandable?: boolean
+}
+
 export interface ConcreteTopologyNode {
   id: string
   label: string
@@ -324,6 +353,15 @@ export interface ConcreteTopologyNode {
   params: number | null
   verifiedParams: number | null
   paramSource: 'safetensors' | 'config_estimate' | 'partial' | 'unknown'
+  innerBlocks?: Custom2DInnerBlock[]
+  leftPill?: { label: string; sublabel?: string }
+  callout?: string
+  atlasArchetype?: Atlas3DArchetype
+  matrixCount?: number
+  headCount?: number
+  spatialScale?: [number, number, number]
+  skipToStageId?: string
+  bridgeLabel?: string
 }
 
 export interface ConcreteTopologyEdge {
@@ -342,6 +380,12 @@ export interface SubfamilyEngineIR {
   outputLabel: string
   nodes: ConcreteTopologyNode[]
   edges: ConcreteTopologyEdge[]
+  customLeftCallouts?: Array<{ title: string; detail: string }>
+  customRightCallouts?: Array<{ title: string; detail: string }>
+  customAtlasLayout?: 'vertical_spine' | 'hourglass_unet' | 'dual_branch_vlm' | 'flow_trajectory' | 'codec_cascade'
+  customTourTitle?: string
+  customLiveFocus?: string
+  customStageNarrations?: Record<string, { headline?: string; summary?: string; formula?: string; intuition?: string }>
 }
 
 export interface DomainCatalogFile {

@@ -6,19 +6,18 @@ import type { FlowStage } from '../../../engine/semantic/flowSimulation'
 import {
   accentColorForDomain,
   appendDomainFamilyMotifs,
-  domainAwareNodeGeometry,
+  buildStageTensorAssembly,
+  resolveAtlasArchetype,
 } from './domainFamilies'
 import {
   AtlasBuilder,
   GAP_Y,
-  MASK,
   type AtlasBlock,
   type AtlasLayout,
   type AtlasOptions,
   type AtlasRole,
   type AtlasSection,
   type FlowKind,
-  type FlowPair,
 } from './core'
 
 function roleForNode(opKind: ConcreteTopologyNode['opKind']): AtlasRole {
@@ -77,9 +76,12 @@ export function buildComposableAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasL
   const detailed = opts.preset >= 2
   const hasBranches = ir.nodes.some(n => n.column === 'left' || n.column === 'right')
   const anchors = new Map<string, AtlasBlock>()
+  const entryAnchors = new Map<string, AtlasBlock>()
+  const exitAnchors = new Map<string, AtlasBlock>()
   const heroIds: string[] = []
   const seqCols = Math.max(4, Math.min(12, opts.tokens.length || 6))
   const spread = opts.depth === 'expanded' ? 3.8 : opts.depth === 'compact' ? 1.2 : 2.4
+  const isHourglass = ir.customAtlasLayout === 'hourglass_unet'
 
   let y = 0
   let i = 0
@@ -91,185 +93,88 @@ export function buildComposableAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasL
     const pair: ConcreteTopologyNode[] =
       cur.column === 'left' && next && next.column === 'right' ? [cur, next] : [cur]
 
-    let maxRowDrop = 0
+    let rowLowestY = y
     for (let pIdx = 0; pIdx < pair.length; pIdx++) {
       const node = pair[pIdx]
       const nodeIdx = i + pIdx
       const stageId = `flow_${node.id}`
-      const dims = domainAwareNodeGeometry(ir.domainFamily, node, spec, seqCols, nodeIdx, ir.nodes.length)
-      const xc = xForColumn(node.column, hasBranches)
-      const blkIds: string[] = []
+      const archetype = resolveAtlasArchetype(node, ir)
+      const baseXc = xForColumn(node.column, hasBranches)
+      const xc =
+        hasBranches || !isHourglass
+          ? baseXc
+          : node.componentKind === 'unet_down'
+            ? -8
+            : node.componentKind === 'unet_up'
+              ? 8
+              : 0
 
-      const isAttnLike = node.opKind === 'attention' || node.opKind === 'cross_attention'
-      const mainBlk = b.mk({
-        id: node.id,
-        name: node.label,
-        desc: `${node.summary} Formula: ${node.formula}`,
-        role: roleForNode(node.opKind),
+      const assembly = buildStageTensorAssembly({
+        b,
+        archetype,
+        node,
+        ir,
+        spec,
         xc,
-        top: y,
-        w: dims.w,
-        h: dims.h,
-        d: dims.d,
-        cells: dims.cells,
-        shape: node.shapeStr,
-        dimX: node.dimSummary,
-        dimY: dims.dimY ?? ir.domainLabel,
-        tokenAxis: 'x',
-        mask: node.previewKind === 'causal' ? MASK.causal : node.previewKind === 'cross_attention' ? MASK.cross : MASK.none,
-        stream: node.opKind === 'conv' ? 'vision' : 'text',
-        meta: node.badge,
-        label: node.label,
+        topY: y,
+        seqCols,
+        prevOut: prevSpineBlk,
+        stageId,
+        detailed,
+        isDeep: opts.preset === 3,
+        nodeIdx,
+        totalNodes: ir.nodes.length,
       })
-      anchors.set(node.id, mainBlk)
-      blkIds.push(mainBlk.id)
-      heroIds.push(mainBlk.id)
 
-      // Companion weight/operator tensor block on the side so animators emit live glowing particle threads
-      const opBlk = b.mk({
-        id: `${node.id}__op`,
-        name: `${node.badge} Operator`,
-        desc: `Parameters / transformation operator for ${node.label}`,
-        role: node.opKind === 'io' ? 'agg' : 'weight',
-        xc: xc + Math.max(dims.w, 20) + 6,
-        top: y,
-        w: 14,
-        h: Math.max(4.8, dims.h * 0.72),
-        d: 1.8,
-        cells: [seqCols, 64, 1],
-        shape: node.shapeStr,
-        dimX: 'operator',
-        dimY: node.badge,
-        tokenAxis: 'x',
-        stream: 'text',
-        label: node.badge,
-        labelSize: 0.7,
-      })
-      blkIds.push(opBlk.id)
+      entryAnchors.set(node.id, assembly.entryBlock)
+      exitAnchors.set(node.id, assembly.exitBlock)
+      anchors.set(node.id, assembly.heroBlock)
+      heroIds.push(assembly.heroBlock.id)
 
-      // Append Domain-Family 3D architectural motifs (triplanes, RVQ stacks, pairformers, FFT modes, etc.)
+      const firstWeightOp = b.blockById.get(assembly.blockIds[0]) ?? assembly.entryBlock
       const motifs = appendDomainFamilyMotifs({
         b,
         family: ir.domainFamily,
         subfamilyId: ir.subfamilyId,
         node,
-        mainBlk,
-        opBlk,
+        mainBlk: assembly.heroBlock,
+        opBlk: firstWeightOp,
         stageId,
         xc,
         y,
         nodeIndex: nodeIdx,
         totalNodes: ir.nodes.length,
       })
-      blkIds.push(...motifs.extraBlockIds)
 
-      // Stack ghost layer blocks along Z when node repeats (Down stages, DiT blocks, Denoising loop, GNN hops)
-      const stackPairs: FlowPair[] = [
-        { dst: mainBlk.id, a: prevSpineBlk?.id ?? mainBlk.id, b: opBlk.id },
-        ...motifs.extraPairs,
-      ]
-      const stackFocus: string[] = [mainBlk.id, opBlk.id, ...motifs.extraFocusIds]
-      if (node.repeatCount > 1) {
-        const ghostCount = Math.min(5, node.repeatCount - 1)
-        for (let g = 1; g <= ghostCount; g++) {
-          const gBlk = b.mk({
-            id: `${node.id}__layer_${g}`,
-            name: `${node.label} (step ${g + 1})`,
-            desc: `Repeated stage ${g + 1}/${node.repeatCount} of ${node.label}`,
-            role: 'act',
-            xc,
-            top: y,
-            z: -g * 1.4,
-            w: dims.w * 0.94,
-            h: dims.h * 0.88,
-            d: 1.4,
-            cells: dims.cells,
-            shape: node.shapeStr,
-            tokenAxis: 'x',
-            layer: g,
-            meta: `${g + 1}/${node.repeatCount}`,
-            stream: node.opKind === 'conv' ? 'vision' : 'text',
-            ghost: true,
-            label: null,
-          })
-          blkIds.push(gBlk.id)
-          stackFocus.push(gBlk.id)
-          stackPairs.push({
-            dst: gBlk.id,
-            a: g === 1 ? mainBlk.id : `${node.id}__layer_${g - 1}`,
-            b: opBlk.id,
-          })
-        }
-      }
+      const isAttnLike = node.opKind === 'attention' || node.opKind === 'cross_attention'
+      const stagePairs = [...assembly.stepBindings, ...assembly.stackPairs, ...motifs.extraPairs]
+      const stageFocus = [...assembly.focusIds, ...assembly.stackFocusIds, ...motifs.extraFocusIds]
+      const allStageBlockIds = [...assembly.blockIds, ...motifs.extraBlockIds]
 
       b.flow(
         stageId,
-        flowKindForStep(isAttnLike ? 'softmax' : 'swiglu', node.repeatCount > 1),
-        node.repeatCount > 1 ? stackPairs : [{ dst: mainBlk.id, a: prevSpineBlk?.id ?? mainBlk.id, b: opBlk.id }],
-        stackFocus
+        flowKindForStep(isAttnLike ? 'softmax' : 'swiglu', node.repeatCount > 1 && assembly.stackPairs.length > 0),
+        stagePairs.length > 0 ? stagePairs : [{ dst: assembly.heroBlock.id, a: prevSpineBlk?.id ?? assembly.entryBlock.id, b: assembly.exitBlock.id }],
+        stageFocus
       )
 
-      let localDrop = dims.h
-      const subBlocks: AtlasBlock[] = []
-      if (detailed && node.subModules.length > 0) {
-        const subLimit = opts.preset === 3 ? node.subModules.length : Math.min(3, node.subModules.length)
-        let subY = y - dims.h - 2.2
-        let prevSub: AtlasBlock = mainBlk
-        for (let mIdx = 0; mIdx < subLimit; mIdx++) {
-          const modName = node.subModules[mIdx]
-          const modId = `${node.id}__mod_${mIdx}`
-          const modBlk = b.mk({
-            id: modId,
-            name: modName,
-            desc: `${node.label} · ${modName}`,
-            role: mIdx % 2 === 0 ? 'agg' : roleForNode(node.opKind),
-            xc: xc + Math.max(dims.w, 20) + 6,
-            top: subY,
-            w: 19,
-            h: 4.2,
-            d: 1.6,
-            cells: [seqCols, 48, 1],
-            shape: node.shapeStr,
-            dimX: modName,
-            dimY: node.badge,
-            tokenAxis: 'x',
-            stream: 'text',
-            label: modName,
-            labelSize: 0.7,
-          })
-          b.arrow(
-            `arr_${modId}`,
-            [prevSub.x + prevSub.dx / 2, prevSub.y],
-            [modBlk.x - modBlk.dx / 2, modBlk.y],
-            '#64748b',
-            [stageId],
-            0.8
-          )
-          subBlocks.push(modBlk)
-          blkIds.push(modBlk.id)
-          prevSub = modBlk
-          subY -= 6.0
-        }
-        localDrop = Math.max(localDrop, subLimit * 6.0)
-      }
-
-      // Wire every expanded sub-step flow ID from componentLibrary directly to these live 3D blocks
+      // Wire every expanded sub-step flow ID from componentLibrary directly to these multi-matrix sub-blocks
       const prevIds = ir.edges.filter(e => e.to === node.id).map(e => e.from)
       const nextIds = ir.edges.filter(e => e.from === node.id).map(e => e.to)
       const expanded = expandComposableNodeSteps(node, ir, spec, { prevIds, nextIds }, nodeIdx, ir.nodes.length)
       expanded.forEach((step, sIdx) => {
-        const targetSub = subBlocks[sIdx % Math.max(1, subBlocks.length)]
-        const dstBlk = sIdx === 0 || step.layerRange ? mainBlk : (targetSub ?? mainBlk)
-        const srcBlk = sIdx === 0 ? (prevSpineBlk ?? opBlk) : mainBlk
-        const kind = flowKindForStep(step.animationKind, Boolean(step.layerRange && node.repeatCount > 1))
-        if (kind === 'cascade' && stackPairs.length > 1) {
-          b.flow(step.id, 'cascade', stackPairs, stackFocus)
+        const subIdx = sIdx % Math.max(1, assembly.subAnchors.length)
+        const targetBlk = assembly.subAnchors[subIdx] ?? assembly.heroBlock
+        const prevSubBlk = subIdx > 0 ? assembly.subAnchors[subIdx - 1] : (prevSpineBlk ?? assembly.entryBlock)
+        const kind = flowKindForStep(step.animationKind, Boolean(step.layerRange && node.repeatCount > 1 && assembly.stackPairs.length > 0))
+        if (kind === 'cascade' && assembly.stackPairs.length > 0) {
+          b.flow(step.id, 'cascade', assembly.stackPairs, [...assembly.focusIds, ...assembly.stackFocusIds])
         } else {
           b.flow(
             step.id,
             kind,
-            [{ dst: dstBlk.id, a: srcBlk.id, b: opBlk.id }],
-            targetSub ? [mainBlk.id, targetSub.id, opBlk.id] : [mainBlk.id, opBlk.id]
+            [{ dst: targetBlk.id, a: prevSubBlk.id, b: targetBlk.id }],
+            [targetBlk.id, assembly.heroBlock.id]
           )
         }
       })
@@ -280,18 +185,18 @@ export function buildComposableAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasL
           : roleForNode(node.opKind) === 'adapter'
             ? '#a22e66'
             : accentColorForDomain(ir.domainFamily)
-      b.section(stageId, node.label, `${node.badge} · ${node.shapeStr}`, blkIds, secColor)
-      maxRowDrop = Math.max(maxRowDrop, localDrop)
-      prevSpineBlk = mainBlk
+      b.section(stageId, node.label, `${node.badge} · ${node.shapeStr}`, allStageBlockIds, secColor)
+      rowLowestY = Math.min(rowLowestY, assembly.bottomY)
+      prevSpineBlk = assembly.exitBlock
     }
 
-    y -= maxRowDrop + GAP_Y * 2.1
+    y = rowLowestY - GAP_Y * 2.2
     i += pair.length
   }
 
   for (const e of ir.edges) {
-    const src = anchors.get(e.from)
-    const dst = anchors.get(e.to)
+    const src = exitAnchors.get(e.from) ?? anchors.get(e.from)
+    const dst = entryAnchors.get(e.to) ?? anchors.get(e.to)
     if (!src || !dst) continue
     b.arrow(
       `edge_${e.from}_${e.to}`,
@@ -300,6 +205,22 @@ export function buildComposableAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasL
       e.dashed ? '#94a3b8' : '#1e293b',
       [`flow_${e.to}`],
       1.1
+    )
+  }
+
+  // Draw explicit skip bridges (e.g. U-Net long skips) if configured on any node
+  for (const node of ir.nodes) {
+    if (!node.skipToStageId) continue
+    const src = anchors.get(node.id)
+    const dst = anchors.get(node.skipToStageId)
+    if (!src || !dst) continue
+    b.arrow(
+      `skip_${node.id}_${node.skipToStageId}`,
+      [src.x + src.dx / 2 + 0.6, src.y],
+      [dst.x + dst.dx / 2 + 0.6, dst.y],
+      '#0f766e',
+      [`flow_${node.skipToStageId}`],
+      1.2
     )
   }
 
@@ -323,6 +244,15 @@ export function buildComposableAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasL
     bounds.expandByPoint(new THREE.Vector3(t.x + t.text.length * t.size * 0.42, t.y, t.z))
   }
 
+  const leftBranchRowRightX = new Map<string, number>()
+  for (let r = 0; r < ir.nodes.length; r++) {
+    const a = ir.nodes[r]
+    const nextN = ir.nodes[r + 1]
+    if (a.column === 'left' && nextN && nextN.column === 'right') {
+      leftBranchRowRightX.set(`flow_${a.id}`, 34)
+    }
+  }
+
   const sections: AtlasSection[] = []
   for (const def of b.sectionDefs) {
     let top = -Infinity
@@ -336,14 +266,16 @@ export function buildComposableAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasL
       maxX = Math.max(maxX, blk.x + blk.dx / 2)
     }
     if (!Number.isFinite(top) || !Number.isFinite(maxX)) continue
+    const cleanTitle = def.title.length > 36 ? `${def.title.slice(0, 34).trim()}..` : def.title
+    const overrideMaxX = leftBranchRowRightX.get(def.id)
     sections.push({
       blockIds: def.ids,
       id: def.id,
-      title: def.title,
+      title: cleanTitle,
       subtitle: def.subtitle,
-      x: maxX + 24,
-      top,
-      bottom,
+      x: Math.max(maxX, overrideMaxX ?? -Infinity) + 8,
+      top: overrideMaxX ? top + 2.4 : top,
+      bottom: overrideMaxX ? top - 3.6 : bottom,
       z: 0,
       color: def.color,
     })

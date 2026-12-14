@@ -1,0 +1,55 @@
+import { defineCustomModel } from '../defineCustomModel'
+
+export default defineCustomModel({
+  "repoId": "moonshotai/Kimi-K2-Instruct",
+  "archKey": "moonshotai_kimi_k2_instruct_arch",
+  "family": "text",
+  "subfamilyId": "text.causal_mla",
+  "priority": "P2",
+  "displayName": "Kimi K2",
+  "paperOrFamily": "moonshotai - Multi-Head Latent Attention (MLA) MoE LLM",
+  "summary": "Kimi K2 (moonshotai/Kimi-K2-Instruct) implements Multi-Head Latent Attention (MLA) MoE LLM via DeepseekV3ForCausalLM (61 layers, D=7168; 176,956 HF downloads).",
+  "mechanisms": [
+    "DeepseekV3ForCausalLM backbone (kimi_k2)",
+    "61 layers with D=7168, 64 heads",
+    "Subfamily family grammar: Multi-Head Latent Attention (MLA) MoE LLM",
+    "Mixture-of-Experts routing (8/384 experts active)"
+  ],
+  "defaultDims": {
+    "hidden": 7168,
+    "layers": 61,
+    "heads": 64,
+    "kvHeads": 64,
+    "intermediate": 18432,
+    "vocab": 163840,
+    "contextLength": 131072,
+    "experts": 384,
+    "activeExperts": 8
+  },
+  "diagram2d": {
+    "inputLabel": "Tokenized sequence [B, S]",
+    "outputLabel": "Token logits / contextual embeddings",
+    "leftCallouts": [
+      {
+        "title": "Context Window",
+        "detail": "131,072 tokens"
+      }
+    ],
+    "rightCallouts": [
+      {
+        "title": "61 layers / 64 heads (64 KV)",
+        "detail": "D=7168 - DeepseekV3ForCausalLM"
+      }
+    ]
+  },
+  "atlas3d": {
+    "focusLabel": "Kimi K2 Tensor Flow",
+    "layoutStyle": "vertical_spine",
+    "stages": []
+  },
+  "liveExplanation": {
+    "tourTitle": "Kimi K2 Live Walkthrough",
+    "focusSummary": "Traces Kimi K2 across Multi-Head Latent Attention (MLA) MoE LLM (61 layers, D=7168).",
+    "stageNarrations": {}
+  }
+})

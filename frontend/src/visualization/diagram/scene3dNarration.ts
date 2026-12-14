@@ -54,23 +54,39 @@ export function narrateStage(stage: FlowStage, ctx: NarrationCtx): StageNarratio
   const vLayerChapter = `Vision layer ${ctx.visionLayer} of ${v?.num_layers ?? '?'}`
 
   if (stage.richMeta) {
+    const bp = spec.customBlueprint
+    const baseStageId = stage.id.replace(/^flow_/, '').split('__')[0]
+    const stageOverride =
+      bp?.liveExplanation?.stageNarrations?.[stage.id] ??
+      bp?.liveExplanation?.stageNarrations?.[baseStageId] ??
+      spec.subfamilyGraph?.customStageNarrations?.[stage.id] ??
+      spec.subfamilyGraph?.customStageNarrations?.[baseStageId]
     const matchedLine =
       spec.structural?.tensorCount && stage.richMeta.tensorPatterns?.length
         ? [`SafeTensors evidence lookup targets keys matching: ${stage.richMeta.tensorPatterns.slice(0, 4).join(', ')}.`]
         : []
     const customContext =
-      spec.customArch && stage.richMeta.chapter === 'Input & Preprocessing'
+      (spec.customArch || bp) && (stage.richMeta.chapter === 'Input & Preprocessing' || stage.richMeta.chapter.includes('Stage 1/'))
         ? [
-            `${spec.customArch.displayName}: ${spec.customArch.architectureSummary}`,
-            ...(spec.customArch.liveExplanationFocus ? [spec.customArch.liveExplanationFocus] : []),
+            `${bp?.displayName ?? spec.customArch?.displayName}: ${bp?.summary ?? spec.customArch?.architectureSummary}`,
+            ...(bp?.liveExplanation?.focusSummary || spec.customArch?.liveExplanationFocus
+              ? [bp?.liveExplanation?.focusSummary ?? spec.customArch!.liveExplanationFocus!]
+              : []),
           ]
         : []
+    const body = stageOverride?.summary
+      ? [stageOverride.summary, ...stage.richMeta.body.slice(1)]
+      : stage.richMeta.body
     return {
-      chapter: spec.customArch ? `${spec.customArch.archKey} · ${stage.richMeta.chapter}` : stage.richMeta.chapter,
-      headline: stage.richMeta.headline,
-      body: [...customContext, ...stage.richMeta.body, ...matchedLine],
+      chapter: bp
+        ? `${bp.displayName} · ${stage.richMeta.chapter}`
+        : spec.customArch
+          ? `${spec.customArch.displayName} · ${stage.richMeta.chapter}`
+          : stage.richMeta.chapter,
+      headline: stageOverride?.headline || stage.richMeta.headline,
+      body: [...customContext, ...body, ...matchedLine],
       legend: stage.richMeta.legend,
-      analogy: stage.richMeta.analogy,
+      analogy: stageOverride?.intuition || stage.richMeta.analogy,
     }
   }
 

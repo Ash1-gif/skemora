@@ -9,7 +9,7 @@ import type {
   SemanticNode,
   WorkspaceState,
 } from '../semantic/types'
-import type { ConcreteTopologyNode, PreviewMatrixKind } from './types'
+import type { ConcreteTopologyNode, Custom2DInnerBlock, PreviewMatrixKind, SubfamilyEngineIR } from './types'
 import type { FlowAttentionMatrix, FlowStage, FlowStageRole } from '../semantic/flowSimulation'
 import type { WalkthroughStep } from '../semantic/walkthroughSteps'
 import { expandComposableNodeSteps, inferComponentKind } from './componentLibrary'
@@ -208,6 +208,9 @@ export function buildComposableSemanticTree(spec: ArchSpec, tensors: TensorInfo[
         repeatCount: node.repeatCount,
         formula: node.formula,
         previewKind: node.previewKind,
+        innerBlocks: node.innerBlocks,
+        leftPill: node.leftPill,
+        callout: node.callout,
       },
     }
   })
@@ -291,6 +294,10 @@ function computeComposableFocusLayout(
 }
 
 function sidePillForComposable(node: SemanticNode): { label: string; sublabel?: string; cls: string } | null {
+  const customPill = node.details?.leftPill as { label: string; sublabel?: string } | undefined
+  if (customPill?.label) {
+    return { label: customPill.label, sublabel: customPill.sublabel, cls: 'projectorbox' }
+  }
   const ck = String(node.details?.componentKind || '')
   const ok = String(node.details?.opKind || '')
   if (ck === 'dit_block') return { label: 'Flow t + AdaLN', sublabel: 'RoPE / Shift-Scale', cls: 'projectorbox' }
@@ -563,6 +570,224 @@ function layoutComposableInsetContent(
   return { subChildren, subEdges, insetH: Math.max(115, iy - insetY + 10) }
 }
 
+function shouldUnfoldOnSpine(
+  node: SemanticNode,
+  rowIsDual: boolean,
+  unfoldedSoFar: number
+): boolean {
+  if (rowIsDual) return false
+  const explicit = node.details?.innerBlocks as Custom2DInnerBlock[] | undefined
+  if (explicit && explicit.length >= 2) return unfoldedSoFar < 4
+  if (unfoldedSoFar >= 3) return false
+  const rc = typeof node.details?.repeatCount === 'number' ? node.details.repeatCount : 1
+  const ok = String(node.details?.opKind || '')
+  if (rc > 1) return true
+  return ok === 'attention' || ok === 'cross_attention' || ok === 'moe' || ok === 'ssm'
+}
+
+function buildInnerBlocksForNode(
+  node: SemanticNode,
+  isPrimaryCore: boolean
+): Custom2DInnerBlock[] {
+  const explicit = node.details?.innerBlocks as Custom2DInnerBlock[] | undefined
+  if (explicit && explicit.length >= 2) return explicit
+
+  const ck = String(node.details?.componentKind || '')
+  const ok = String(node.details?.opKind || '')
+  const lbl = node.label
+
+  if (ck === 'dit_block') {
+    const base: Custom2DInnerBlock[] = [
+      { idSuffix: 'adaln1', label: 'AdaLN-Zero Shift & Scale', kind: 'norm' },
+      { idSuffix: 'hero', label: lbl, sublabel: node.shape_str ?? undefined, kind: 'attn', expandable: true },
+      { idSuffix: 'res1', label: '+', kind: 'residual' },
+    ]
+    if (isPrimaryCore) {
+      base.push(
+        { idSuffix: 'xattn', label: 'Condition Cross-Attention', kind: 'cross_attn' },
+        { idSuffix: 'res2', label: '+', kind: 'residual' },
+        { idSuffix: 'norm2', label: 'AdaLN Pre-FFN Norm', kind: 'norm' },
+        { idSuffix: 'ffn', label: 'SwiGLU Feed Forward', kind: 'ffn', expandable: true },
+        { idSuffix: 'res3', label: '+', kind: 'residual' }
+      )
+    }
+    return base
+  }
+
+  if (ck === 'unet_down' || ck === 'unet_up' || ck === 'unet_bottleneck') {
+    const base: Custom2DInnerBlock[] = [
+      { idSuffix: 'gn', label: 'GroupNorm + SiLU', kind: 'norm' },
+      { idSuffix: 'hero', label: lbl, sublabel: node.shape_str ?? undefined, kind: 'conv', expandable: true },
+      { idSuffix: 'res1', label: '+', kind: 'residual' },
+    ]
+    if (isPrimaryCore) {
+      base.push(
+        { idSuffix: 'sattn', label: 'Spatial Self & Cross-Attn', kind: 'attn', expandable: true },
+        {
+          idSuffix: 'resample',
+          label: ck === 'unet_up' ? '2x Nearest Upsample Conv' : ck === 'unet_down' ? '2x Strided Downsample' : 'Bottleneck ResNet Block',
+          kind: 'pool',
+        }
+      )
+    }
+    return base
+  }
+
+  if (ck === 'vae_encoder' || ck === 'vae_decoder') {
+    return [
+      { idSuffix: 'gn', label: 'GroupNorm + SiLU', kind: 'norm' },
+      { idSuffix: 'hero', label: lbl, sublabel: node.shape_str ?? undefined, kind: 'conv', expandable: true },
+      { idSuffix: 'res1', label: '+', kind: 'residual' },
+    ]
+  }
+
+  if (ck === 'moe_router' || ok === 'moe') {
+    return [
+      { idSuffix: 'norm1', label: 'RMSNorm', kind: 'norm' },
+      { idSuffix: 'hero', label: lbl, sublabel: node.shape_str ?? undefined, kind: 'moe', expandable: true },
+      { idSuffix: 'res1', label: '+', kind: 'residual' },
+    ]
+  }
+
+  if (ck === 'ssm_scan' || ck === 'linear_rnn' || ok === 'ssm' || ok === 'rnn') {
+    return [
+      { idSuffix: 'norm1', label: 'Pre-RMSNorm', kind: 'norm' },
+      { idSuffix: 'hero', label: lbl, sublabel: node.shape_str ?? undefined, kind: 'ssm', expandable: true },
+      { idSuffix: 'res1', label: '+', kind: 'residual' },
+    ]
+  }
+
+  if (ok === 'cross_attention' || ck === 'cross_attention') {
+    return [
+      { idSuffix: 'norm1', label: 'Pre-Norm Query Stream', kind: 'norm' },
+      { idSuffix: 'hero', label: lbl, sublabel: node.shape_str ?? undefined, kind: 'cross_attn', expandable: true },
+      { idSuffix: 'res1', label: '+', kind: 'residual' },
+    ]
+  }
+
+  const stack: Custom2DInnerBlock[] = [
+    { idSuffix: 'norm1', label: 'Pre-LayerNorm', kind: 'norm' },
+    { idSuffix: 'hero', label: lbl, sublabel: node.shape_str ?? undefined, kind: ok === 'conv' ? 'conv' : 'attn', expandable: true },
+    { idSuffix: 'res1', label: '+', kind: 'residual' },
+  ]
+  if (isPrimaryCore) {
+    stack.push(
+      { idSuffix: 'norm2', label: 'Post-Op LayerNorm', kind: 'norm' },
+      { idSuffix: 'ffn', label: 'Feed Forward MLP', kind: 'ffn', expandable: true },
+      { idSuffix: 'res2', label: '+', kind: 'residual' }
+    )
+  }
+  return stack
+}
+
+function innerBlockDimensions(kind: Custom2DInnerBlock['kind']): { w: number; h: number } {
+  switch (kind) {
+    case 'residual':
+      return { w: 28, h: 28 }
+    case 'norm':
+      return { w: 360, h: 42 }
+    case 'ffn':
+    case 'moe':
+      return { w: 360, h: 46 }
+    case 'attn':
+    case 'cross_attn':
+      return { w: 430, h: 78 }
+    default:
+      return { w: 410, h: 58 }
+  }
+}
+
+function innerBlockToSemanticNode(
+  parent: SemanticNode,
+  mb: Custom2DInnerBlock,
+  isHero: boolean,
+  ir: SubfamilyEngineIR
+): SemanticNode {
+  if (isHero) {
+    const heroKind: SemanticNode['kind'] =
+      mb.kind === 'attn'
+        ? 'attention'
+        : mb.kind === 'cross_attn'
+          ? 'cross_attention'
+          : mb.kind === 'ffn' || mb.kind === 'moe'
+            ? 'vision_ffn'
+            : parent.kind
+    return {
+      ...parent,
+      id: parent.id,
+      kind: heroKind,
+      label: mb.label || parent.label,
+      sublabel: mb.sublabel ?? parent.sublabel,
+      is_expandable: mb.expandable ?? parent.is_expandable,
+      details: {
+        ...parent.details,
+        opKind:
+          mb.kind === 'attn'
+            ? 'attention'
+            : mb.kind === 'cross_attn'
+              ? 'cross_attention'
+              : mb.kind === 'conv'
+                ? 'conv'
+                : mb.kind === 'ssm'
+                  ? 'ssm'
+                  : mb.kind === 'scheduler'
+                    ? 'sampler'
+                    : parent.details?.opKind,
+      },
+    }
+  }
+
+  const kind: SemanticNode['kind'] =
+    mb.kind === 'residual'
+      ? 'residual_add_1'
+      : mb.kind === 'attn'
+        ? 'attention'
+        : mb.kind === 'cross_attn'
+          ? 'cross_attention'
+          : mb.kind === 'ffn' || mb.kind === 'moe'
+            ? 'vision_ffn'
+            : 'structural_component'
+
+  const opKind: ConcreteTopologyNode['opKind'] =
+    mb.kind === 'norm'
+      ? 'norm' as any
+      : mb.kind === 'attn'
+        ? 'attention'
+        : mb.kind === 'cross_attn'
+          ? 'cross_attention'
+          : mb.kind === 'conv'
+            ? 'conv'
+            : mb.kind === 'pool'
+              ? 'pool'
+              : mb.kind === 'ssm'
+                ? 'ssm'
+                : mb.kind === 'scheduler'
+                  ? 'sampler'
+                  : 'projector'
+
+  return {
+    id: `${parent.id}__${mb.idSuffix}`,
+    kind,
+    label: mb.label,
+    sublabel: mb.sublabel ?? mb.shape,
+    parent: parent.id,
+    shape_str: mb.shape ?? null,
+    params: null,
+    verified_params: null,
+    param_source: parent.param_source,
+    is_expandable: Boolean(mb.expandable),
+    default_detail_level: parent.default_detail_level,
+    description: parent.description,
+    details: {
+      domainFamily: ir.domainFamily,
+      subfamilyId: ir.subfamilyId,
+      opKind,
+      componentKind: mb.kind === 'scheduler' ? 'timestep_schedule' : undefined,
+      isInnerSubblock: true,
+    },
+  }
+}
+
 export function computeComposableDiagramLayout(
   root: SemanticNode,
   spec: ArchSpec,
@@ -612,22 +837,40 @@ export function computeComposableDiagramLayout(
 
   // Render bottom-to-top: top row is final stage (head/output)
   const reversedRows = [...rows].reverse()
-  const boxH = 94
-  const rowGap = 118
-  let y = 264
+  const boxH = 82
+  const rowGap = 98
+  let y = 250
   const detailed = state.preset >= 2
   let autoExpandedCount = 0
+  let unfoldedCount = 0
   const insetW = 620
   const maxContentRight = hasBranches ? baseCx + 515 : baseCx + 350
   const insetX = maxContentRight + 175
   let nextInsetY = 148
 
-  const rowLayoutItems: { rowIdx: number; items: LayoutedNode[]; isDual: boolean; isRepeat: boolean; repeatCount: number }[] = []
+  const stageEntryBottom = new Map<string, LayoutedNode>()
+  const stageExitTop = new Map<string, LayoutedNode>()
+  const rowIndexByStageId = new Map<string, number>()
+
+  const rowLayoutItems: {
+    rowIdx: number
+    items: LayoutedNode[]
+    topItems: LayoutedNode[]
+    bottomItems: LayoutedNode[]
+    isDual: boolean
+    isRepeat: boolean
+    isUnfolded: boolean
+    repeatCount: number
+    stageTitle: string
+  }[] = []
 
   for (let rIdx = 0; rIdx < reversedRows.length; rIdx++) {
     const row = reversedRows[rIdx]
     const rowLayouted: LayoutedNode[] = []
     let rowRepeatCount = 1
+    let rowUnfolded = false
+    let stageTitle = row.items[0]?.label || 'Stage'
+    for (const it of row.items) rowIndexByStageId.set(it.id, rIdx)
 
     if (row.isDual && row.items.length === 2) {
       const [leftN, rightN] = row.items
@@ -653,6 +896,10 @@ export function computeComposableDiagramLayout(
       rowLayouted.push(ln, rn)
       allNodes.set(ln.id, ln)
       allNodes.set(rn.id, rn)
+      stageEntryBottom.set(leftN.id, ln)
+      stageExitTop.set(leftN.id, ln)
+      stageEntryBottom.set(rightN.id, rn)
+      stageExitTop.set(rightN.id, rn)
 
       const lRep = typeof leftN.details?.repeatCount === 'number' ? leftN.details.repeatCount : 1
       const rRep = typeof rightN.details?.repeatCount === 'number' ? rightN.details.repeatCount : 1
@@ -694,46 +941,147 @@ export function computeComposableDiagramLayout(
           nextInsetY = insetTop + insetH + 28
         }
       }
+
+      rowLayoutItems.push({
+        rowIdx: rIdx,
+        items: rowLayouted,
+        topItems: [ln, rn],
+        bottomItems: [ln, rn],
+        isDual: true,
+        isRepeat: rowRepeatCount > 1,
+        isUnfolded: false,
+        repeatCount: rowRepeatCount,
+        stageTitle: `${leftN.label} & ${rightN.label}`,
+      })
+      y += boxH + rowGap
     } else {
       const node = row.items[0]
       const col = node.details?.column
       const cx = col === 'left' ? baseCx - 165 : col === 'right' ? baseCx + 165 : baseCx
-      const w = node.kind === 'structural_repeat' ? 520 : 480
+      const rep = typeof node.details?.repeatCount === 'number' ? node.details.repeatCount : 1
+      rowRepeatCount = rep
       const autoExp =
         state.preset >= 3
           ? (node.children?.length ?? 0) > 0
           : detailed && (node.children?.length ?? 0) > 0 && shouldAutoExpandPreset2(node, rIdx, reversedRows.length, autoExpandedCount)
       const isExpanded = !state.collapsedIds.has(node.id) && (state.expandedIds.has(node.id) || autoExp)
       if (isExpanded) autoExpandedCount++
-      const ln = makeLayoutedNode(node, cx, y, w, boxH, isExpanded)
-      rootNodes.push(ln)
-      rowLayouted.push(ln)
-      allNodes.set(ln.id, ln)
 
-      const rep = typeof node.details?.repeatCount === 'number' ? node.details.repeatCount : 1
-      rowRepeatCount = rep
+      let anchorLay: LayoutedNode
+      if (shouldUnfoldOnSpine(node, false, unfoldedCount)) {
+        const isPrimaryCore =
+          unfoldedCount === 0 &&
+          (rep > 1 ||
+            node.details?.opKind === 'attention' ||
+            node.details?.componentKind === 'dit_block' ||
+            node.details?.componentKind === 'unet_down' ||
+            Boolean((node.details?.innerBlocks as Custom2DInnerBlock[] | undefined)?.length))
+        unfoldedCount++
+        rowUnfolded = true
 
-      // Right-side orthogonal residual skip rail + plus node for core repeated / residual stages
-      if (rIdx > 0 && rIdx < reversedRows.length - 1 && hasResidualSkip(node)) {
-        const railX = ln.rightX + 34
-        const plusCy = ln.topY - 24
-        residualAddNodes.push({ cx: ln.cx, cy: plusCy, r: 12 })
-        residualRails.push({
-          startCx: ln.cx,
-          startY: ln.bottomY + 18,
-          railX,
-          endY: plusCy,
-          endCx: ln.cx + 12,
-        })
+        const microsBottomToTop = buildInnerBlocksForNode(node, isPrimaryCore)
+        const visualOrder = [...microsBottomToTop].reverse()
+        let heroIdx = visualOrder.findIndex(m => m.idSuffix === 'hero')
+        if (heroIdx < 0) {
+          heroIdx = visualOrder.findIndex(
+            m => m.kind === 'attn' || m.kind === 'cross_attn' || m.kind === 'conv' || m.kind === 'moe' || m.kind === 'ssm'
+          )
+        }
+        if (heroIdx < 0) heroIdx = Math.floor(visualOrder.length / 2)
+
+        let curY = y + 36
+        const microGap = 18
+        for (let k = 0; k < visualOrder.length; k++) {
+          const mb = visualOrder[k]
+          const isHero = k === heroIdx
+          const dims = innerBlockDimensions(mb.kind)
+          const semMicro = innerBlockToSemanticNode(node, mb, isHero, ir)
+          const lay = makeLayoutedNode(semMicro, cx, curY, dims.w, dims.h, isHero ? isExpanded : false)
+          rootNodes.push(lay)
+          rowLayouted.push(lay)
+          allNodes.set(lay.id, lay)
+          curY += dims.h + microGap
+        }
+
+        // Bottom-to-top internal arrows and right-side orthogonal residual skip rails
+        for (let k = 0; k < rowLayouted.length; k++) {
+          const cur = rowLayouted[k]
+          if (k > 0) {
+            const above = rowLayouted[k - 1]
+            spineEdges.push({
+              fromId: cur.id,
+              toId: above.id,
+              fromX: cur.cx,
+              fromY: cur.topY,
+              toX: above.cx,
+              toY: above.bottomY + 2,
+              style: 'solid',
+            })
+          }
+          if (cur.kind === 'residual_add_1') {
+            // Find the branch entry block (stop right before any previous residual above cur in visualOrder)
+            let spanIdx = Math.min(rowLayouted.length - 1, k + 2)
+            for (let b = k + 1; b < rowLayouted.length; b++) {
+              if (rowLayouted[b].kind === 'residual_add_1') {
+                spanIdx = b - 1
+                break
+              }
+              spanIdx = b
+            }
+            const spanBottom = rowLayouted[spanIdx]
+            const nextLower = rowLayouted[spanIdx + 1]
+            const startY = nextLower
+              ? Math.round((spanBottom.bottomY + nextLower.topY) / 2)
+              : spanBottom.bottomY + 10
+            const railX = cx + 238
+            const plusCy = cur.topY + 14
+            residualRails.push({
+              startCx: cur.cx,
+              startY,
+              railX,
+              endY: plusCy,
+              endCx: cur.cx + 14,
+            })
+          }
+        }
+
+        stageExitTop.set(node.id, rowLayouted[0])
+        stageEntryBottom.set(node.id, rowLayouted[rowLayouted.length - 1])
+        anchorLay = rowLayouted[heroIdx]
+        y = curY + 78
+      } else {
+        const w = node.kind === 'structural_repeat' ? 500 : 470
+        const singleH = 74
+        const ln = makeLayoutedNode(node, cx, y, w, singleH, isExpanded)
+        rootNodes.push(ln)
+        rowLayouted.push(ln)
+        allNodes.set(ln.id, ln)
+        stageEntryBottom.set(node.id, ln)
+        stageExitTop.set(node.id, ln)
+        anchorLay = ln
+
+        if (rIdx > 0 && rIdx < reversedRows.length - 1 && hasResidualSkip(node)) {
+          const railX = ln.rightX + 34
+          const plusCy = ln.topY - 22
+          residualAddNodes.push({ cx: ln.cx, cy: plusCy, r: 12 })
+          residualRails.push({
+            startCx: ln.cx,
+            startY: ln.bottomY + 16,
+            railX,
+            endY: plusCy,
+            endCx: ln.cx + 12,
+          })
+        }
+        y += singleH + 92
       }
 
-      // Left-side Raschka conditioning pill for non-dual interior/core stages
+      // Left-side conditioning pill anchored cleanly on the hero op
       const condPill = rIdx > 0 && !col ? sidePillForComposable(node) : null
       if (condPill) {
-        const pw = 148
+        const pw = 152
         const ph = condPill.sublabel ? 46 : 38
-        const px = ln.leftX - 38 - pw
-        const py = ln.y + (ln.height - ph) / 2
+        const px = anchorLay.leftX - 42 - pw
+        const py = anchorLay.y + (anchorLay.height - ph) / 2
         sidePills.push({
           x: px,
           y: py,
@@ -741,8 +1089,8 @@ export function computeComposableDiagramLayout(
           h: ph,
           label: condPill.label,
           sublabel: condPill.sublabel,
-          targetX: ln.leftX - 2,
-          targetY: ln.y + ln.height / 2,
+          targetX: anchorLay.leftX - 2,
+          targetY: anchorLay.y + anchorLay.height / 2,
           cls: condPill.cls,
         })
       }
@@ -750,7 +1098,7 @@ export function computeComposableDiagramLayout(
       if (isExpanded && node.children && node.children.length > 0) {
         const baseKids = state.preset >= 3 ? node.children : node.children.filter(s => !s.id.includes('__tensor_'))
         const shown = (baseKids.length > 0 ? baseKids : node.children).slice(0, state.preset === 3 ? 10 : 6)
-        const insetTop = Math.max(nextInsetY, ln.topY - 30)
+        const insetTop = Math.max(nextInsetY, anchorLay.topY - 30)
         const { subChildren, subEdges, insetH } = layoutComposableInsetContent(
           node,
           shown,
@@ -769,24 +1117,27 @@ export function computeComposableDiagramLayout(
           y: insetTop,
           width: insetW,
           height: insetH,
-          sourceX: ln.rightX,
-          sourceTopY: ln.topY + 6,
-          sourceBottomY: ln.bottomY - 6,
+          sourceX: anchorLay.rightX,
+          sourceTopY: anchorLay.topY + 6,
+          sourceBottomY: anchorLay.bottomY - 6,
           children: subChildren,
           edges: subEdges,
         })
         nextInsetY = insetTop + insetH + 28
       }
-    }
 
-    rowLayoutItems.push({
-      rowIdx: rIdx,
-      items: rowLayouted,
-      isDual: row.isDual,
-      isRepeat: rowRepeatCount > 1,
-      repeatCount: rowRepeatCount,
-    })
-    y += boxH + rowGap
+      rowLayoutItems.push({
+        rowIdx: rIdx,
+        items: rowLayouted,
+        topItems: [rowLayouted[0]],
+        bottomItems: [rowLayouted[rowLayouted.length - 1]],
+        isDual: false,
+        isRepeat: rowRepeatCount > 1,
+        isUnfolded: rowUnfolded,
+        repeatCount: rowRepeatCount,
+        stageTitle,
+      })
+    }
   }
 
   // Compute containers first, then tightly wrap outerContainer around all inner containers, braces, and rails
@@ -801,13 +1152,17 @@ export function computeComposableDiagramLayout(
     h: contentMaxY - contentMinY + 106,
   }
 
-  // Group consecutive repeated stages into nested block container(s) with left curly brace `{ N x`
+  // Group repeated OR unfolded core stages into nested block container(s) with left curly brace `{ N x`
   type RepeatGroup = { startRow: number; endRow: number; count: number; items: LayoutedNode[]; title: string }
   const repGroups: RepeatGroup[] = []
   let curGroup: RepeatGroup | null = null
   for (const rowMeta of rowLayoutItems) {
-    if (rowMeta.isRepeat) {
-      const sameRun = curGroup && curGroup.endRow === rowMeta.rowIdx - 1 && curGroup.count === rowMeta.repeatCount
+    if (rowMeta.isRepeat || rowMeta.isUnfolded) {
+      const sameRun =
+        curGroup &&
+        curGroup.endRow === rowMeta.rowIdx - 1 &&
+        curGroup.count === rowMeta.repeatCount &&
+        !rowMeta.isUnfolded
       if (sameRun && curGroup) {
         curGroup.endRow = rowMeta.rowIdx
         curGroup.items.push(...rowMeta.items)
@@ -817,7 +1172,7 @@ export function computeComposableDiagramLayout(
           endRow: rowMeta.rowIdx,
           count: rowMeta.repeatCount,
           items: [...rowMeta.items],
-          title: rowMeta.items[0]?.label || 'Repeated Blocks',
+          title: rowMeta.stageTitle,
         }
         repGroups.push(curGroup)
       }
@@ -826,34 +1181,33 @@ export function computeComposableDiagramLayout(
     }
   }
 
-  // If no explicit repeatCount > 1 stage exists (e.g. a single-pass model), wrap the interior core stages subtly
   let repeatedBlockContainer: DiagramLayout['repeatedBlockContainer'] | undefined
   if (repGroups.length === 1) {
     const g = repGroups[0]
-    const gxMin = Math.min(...g.items.map(n => n.leftX)) - 30
-    const gxMax = Math.max(...g.items.map(n => n.rightX)) + 52
-    const gyMin = Math.min(...g.items.map(n => n.topY)) - 66
-    const gyMax = Math.max(...g.items.map(n => n.bottomY)) + 26
+    const gxMin = Math.min(...g.items.map(n => n.leftX)) - 42
+    const gxMax = Math.max(...g.items.map(n => n.rightX)) + 64
+    const gyMin = Math.min(...g.items.map(n => n.topY)) - 44
+    const gyMax = Math.max(...g.items.map(n => n.bottomY)) + 24
     repeatedBlockContainer = {
       x: gxMin,
       y: gyMin,
       w: gxMax - gxMin,
       h: gyMax - gyMin,
       numLayers: g.count,
-      label: `${g.count} × ${compactContainerTitle(g.title, 25)}`,
+      label: g.count > 1 ? `${g.count} × ${compactContainerTitle(g.title, 28)}` : compactContainerTitle(g.title, 32),
     }
   } else if (repGroups.length > 1) {
     for (const g of repGroups) {
-      const gxMin = Math.min(...g.items.map(n => n.leftX)) - 30
-      const gxMax = Math.max(...g.items.map(n => n.rightX)) + 54
-      const gyMin = Math.min(...g.items.map(n => n.topY)) - 76
-      const gyMax = Math.max(...g.items.map(n => n.bottomY)) + 26
+      const gxMin = Math.min(...g.items.map(n => n.leftX)) - 42
+      const gxMax = Math.max(...g.items.map(n => n.rightX)) + 64
+      const gyMin = Math.min(...g.items.map(n => n.topY)) - 46
+      const gyMax = Math.max(...g.items.map(n => n.bottomY)) + 24
       structuralContainers.push({
         x: gxMin,
         y: gyMin,
         w: gxMax - gxMin,
         h: gyMax - gyMin,
-        label: `${g.count} × ${compactContainerTitle(g.title, 25)}`,
+        label: g.count > 1 ? `${g.count} × ${compactContainerTitle(g.title, 28)}` : compactContainerTitle(g.title, 32),
         repeatCount: g.count,
       })
     }
@@ -866,33 +1220,42 @@ export function computeComposableDiagramLayout(
       ? Math.min(...structuralContainers.map(s => s.x))
       : outerContainer.x
   for (const sp of sidePills) {
-    sp.x = Math.min(sp.x, blkLeftBound - sp.w - 34)
+    sp.x = Math.min(sp.x, blkLeftBound - sp.w - 42)
   }
 
   // Connect bottom-to-top DAG edges cleanly; route multi-row skip jumps on the right outside braces/containers
-  const rowIndexById = new Map<string, number>()
-  reversedRows.forEach((row, rIdx) => {
-    for (const item of row.items) rowIndexById.set(item.id, rIdx)
-  })
   let skipIdx = 0
   for (const e of ir.edges) {
-    const src = allNodes.get(e.from)
-    const dst = allNodes.get(e.to)
+    const src = stageExitTop.get(e.from) ?? allNodes.get(e.from)
+    const dst = stageEntryBottom.get(e.to) ?? allNodes.get(e.to)
     if (!src || !dst) continue
-    const srcRow = rowIndexById.get(src.id) ?? 0
-    const dstRow = rowIndexById.get(dst.id) ?? 0
+    const srcRow = rowIndexByStageId.get(e.from) ?? 0
+    const dstRow = rowIndexByStageId.get(e.to) ?? 0
     const isSkipJump = Math.abs(srcRow - dstRow) > 1
-    if (isSkipJump) {
+    if (srcRow === dstRow) {
+      const goRight = dst.cx >= src.cx
+      spineEdges.push({
+        fromId: src.id,
+        toId: dst.id,
+        fromX: goRight ? src.rightX : src.leftX,
+        fromY: src.y + src.height / 2,
+        toX: goRight ? dst.leftX - 3 : dst.rightX + 3,
+        toY: dst.y + dst.height / 2,
+        label: e.label,
+        style: e.dashed ? 'dashed' : 'solid',
+      })
+    } else if (isSkipJump) {
       const baseRight = Math.max(
         src.rightX,
         dst.rightX,
         ...(structuralContainers.map(s => s.x + s.w)),
-        repeatedBlockContainer ? repeatedBlockContainer.x + repeatedBlockContainer.w : 0
+        repeatedBlockContainer ? repeatedBlockContainer.x + repeatedBlockContainer.w : 0,
+        ...residualRails.map(rr => rr.railX)
       )
       skipRails.push({
         fromX: src.rightX + 2,
         fromY: src.y + src.height / 2,
-        railX: baseRight + 32 + skipIdx * 28,
+        railX: baseRight + 34 + skipIdx * 30,
         toX: dst.rightX + 2,
         toY: dst.y + dst.height / 2,
         label: e.label ? (e.label.toLowerCase().startsWith('skip') ? e.label : `skip: ${e.label}`) : 'skip',
@@ -943,93 +1306,116 @@ export function computeComposableDiagramLayout(
   outerContainer.w = finalMaxX - finalMinX
   outerContainer.h = finalMaxY - finalMinY
 
-  // External bottom input entry & top output exit arrows (matching LLMViz / Raschka entry-exit grammar)
-  const topRowItems = rowLayoutItems[0]?.items ?? []
-  const botRowItems = rowLayoutItems[rowLayoutItems.length - 1]?.items ?? []
+  // External bottom input entry & top output exit arrows (matching SigLIP / LLMViz entry-exit grammar)
+  const topAnchor = rowLayoutItems[0]?.topItems[0]
+  const botRowAnchors = rowLayoutItems[rowLayoutItems.length - 1]?.bottomItems ?? []
   const externalIO: DiagramLayout['externalIO'] =
-    topRowItems[0] && botRowItems[0]
+    topAnchor && botRowAnchors[0]
       ? {
           outputLabel: ir.outputLabel,
-          outputSource: { cx: topRowItems[0].cx, topY: topRowItems[0].topY },
+          outputSource: { cx: topAnchor.cx, topY: topAnchor.topY },
           inputLabel: ir.inputLabel,
-          inputTargets: botRowItems.map(n => ({ cx: n.cx, bottomY: n.bottomY })),
+          inputTargets: botRowAnchors.map(n => ({ cx: n.cx, bottomY: n.bottomY })),
         }
       : undefined
 
-  // Clean non-overlapping left-margin & top-right callouts mirroring LLM diagram balance
+  // Clean architectural annotations mirroring LLMViz / SigLIP (ZERO generic Domain/Subfamily strings)
   const leftObstacleMinX = Math.min(
     outerContainer.x,
     ...(sidePills.length ? sidePills.map(s => s.x) : [outerContainer.x]),
-    repeatedBlockContainer ? repeatedBlockContainer.x - 52 : outerContainer.x
+    repeatedBlockContainer ? repeatedBlockContainer.x - 58 : outerContainer.x,
+    ...structuralContainers.map(s => s.x - (s.repeatCount && s.repeatCount > 1 ? 58 : 0))
   )
-  const calloutX = leftObstacleMinX - 42
-  const topAnchor = topRowItems[0]
-  const midAnchor = rowLayoutItems[Math.floor(rowLayoutItems.length / 2)]?.items[0]
-  const botAnchor = botRowItems[0]
+  const calloutX = leftObstacleMinX - 40
+  const midRowMeta = rowLayoutItems[Math.floor(rowLayoutItems.length / 2)]
+  const midAnchor = midRowMeta?.items.find(n => !n.parent) ?? midRowMeta?.items[0]
+  const botAnchor = botRowAnchors[0]
+  const customRight = ir.customRightCallouts ?? []
+  const customLeft = ir.customLeftCallouts ?? []
 
   if (topAnchor) {
-    const domWrapped = wrapLines(ir.domainLabel, 26)
-    const subShort = ir.subfamilyId.split('.').slice(1).join('.').replace(/_/g, ' ')
-    const customMech = spec.customArch?.distinctiveMechanisms?.[0]
-    const customWrapped = customMech ? wrapLines(customMech, 28) : []
+    const rightC = customRight[0]
+    const headDimStr =
+      spec.attention?.num_heads && spec.attention?.head_dim
+        ? `${spec.num_layers} layers · ${spec.attention.num_heads} heads`
+        : `${ir.nodes.length} pipeline stages`
+    const customMech = rightC?.detail || spec.customArch?.distinctiveMechanisms?.[0] || ir.nodes[Math.floor(ir.nodes.length / 2)]?.dimSummary || ''
+    const cLines: [string, string][][] = rightC
+      ? [
+          [[rightC.title + ' ', 'accent']],
+          ...wrapLines(rightC.detail, 28).map(l => [[l, '']] as [string, string][]),
+        ]
+      : [
+          [[headDimStr + ' · ', ''], [spec.hidden_size ? `D=${spec.hidden_size}` : ir.subfamilyTitle.slice(0, 22), 'accent']],
+          ...(customMech ? wrapLines(customMech, 30).map(l => [[l, 'accent']] as [string, string][]) : []),
+        ]
+
     if (magnifiedInsets.length === 0) {
       callouts.push({
         x: outerContainer.x + outerContainer.w + 46,
         y: topAnchor.y + 8,
         align: 'start',
-        lines: [
-          [['Domain: ', ''], [domWrapped[0], 'accent']],
-          ...(domWrapped[1] ? [[[domWrapped[1], 'accent']] as [string, string][]] : []),
-          [['Subfamily: ', ''], [subShort, 'accent']],
-          ...(customWrapped[0] ? [[['Mechanism: ', ''], [customWrapped[0], 'accent']] as [string, string][]] : []),
-        ],
+        lines: cLines,
         targetX: topAnchor.rightX + 4,
-        targetY: topAnchor.y + 26,
+        targetY: topAnchor.y + Math.min(26, topAnchor.height / 2),
       })
     } else {
       callouts.push({
         x: calloutX,
-        y: topAnchor.y + 12,
+        y: topAnchor.y + 8,
         align: 'end',
-        lines: [
-          [['Domain: ', ''], [domWrapped[0], 'accent']],
-          [['Subfamily: ', ''], [subShort, 'accent']],
-          ...(customWrapped[0] ? [[['Key: ', ''], [customWrapped[0], 'accent']] as [string, string][]] : []),
-        ],
+        lines: cLines,
         targetX: topAnchor.leftX - 4,
-        targetY: topAnchor.y + 24,
+        targetY: topAnchor.y + Math.min(26, topAnchor.height / 2),
       })
     }
   }
   if (midAnchor && midAnchor.id !== topAnchor?.id && midAnchor.id !== botAnchor?.id) {
-    const scaleLine: [string, string][] =
+    const midCustom = customRight[1]
+    const paramStr =
       spec.total_params && spec.total_params > 0
-        ? [['Parameters: ', ''], [fmtShortParams(spec.total_params) || String(spec.total_params), 'accent']]
-        : [['Stages: ', ''], [`${ir.nodes.length} structural modules`, 'accent']]
+        ? fmtShortParams(spec.total_params) || String(spec.total_params)
+        : null
     const shapeWrapped = wrapLines(midAnchor.shape_str || ir.subfamilyTitle, 28)
+    const cLines: [string, string][][] = midCustom
+      ? [
+          [[midCustom.title, 'accent']],
+          ...wrapLines(midCustom.detail, 28).map(l => [[l, '']] as [string, string][]),
+        ]
+      : [
+          ...(paramStr ? [[[paramStr + ' ', 'accent'], ['parameters', '']] as [string, string][]] : []),
+          [[shapeWrapped[0], 'accent']],
+        ]
     callouts.push({
-      x: calloutX,
-      y: midAnchor.y + 14,
-      align: 'end',
-      lines: [scaleLine, [['Shape: ', ''], [shapeWrapped[0], 'accent']]],
-      targetX: midAnchor.leftX - 4,
-      targetY: midAnchor.y + 26,
+      x: magnifiedInsets.length === 0 ? outerContainer.x + outerContainer.w + 46 : calloutX,
+      y: midAnchor.y + 12,
+      align: magnifiedInsets.length === 0 ? 'start' : 'end',
+      lines: cLines,
+      targetX: magnifiedInsets.length === 0 ? midAnchor.rightX + 4 : midAnchor.leftX - 4,
+      targetY: midAnchor.y + Math.min(34, midAnchor.height / 2),
     })
   }
   if (botAnchor && botAnchor.id !== topAnchor?.id) {
-    const inWrapped = wrapLines(ir.inputLabel, 26)
+    const botCustom = customLeft[0] || customLeft[1]
     const totalMatchedTensors = rootNodes.reduce((acc, n) => acc + (n.tensors?.length ?? 0), 0)
-    const metaLine: [string, string][] =
-      totalMatchedTensors > 0
-        ? [['SafeTensors: ', ''], [`${totalMatchedTensors} verified tensors`, 'accent']]
-        : [['Stages: ', ''], [`${ir.nodes.length} pipeline blocks`, 'accent']]
+    const cLines: [string, string][][] = botCustom
+      ? [
+          [[botCustom.title, 'accent']],
+          ...wrapLines(botCustom.detail, 28).map(l => [[l, '']] as [string, string][]),
+        ]
+      : [
+          ...wrapLines(ir.inputLabel, 28).map(l => [[l, 'accent']] as [string, string][]),
+          ...(totalMatchedTensors > 0
+            ? [[[`${totalMatchedTensors} verified tensors`, '']] as [string, string][]]
+            : []),
+        ]
     callouts.push({
       x: calloutX,
-      y: botAnchor.y + 16,
+      y: botAnchor.y + 10,
       align: 'end',
-      lines: [[['Input: ', ''], [inWrapped[0], 'accent']], metaLine],
+      lines: cLines,
       targetX: botAnchor.leftX - 4,
-      targetY: botAnchor.y + 30,
+      targetY: botAnchor.y + Math.min(32, botAnchor.height / 2),
     })
   }
 

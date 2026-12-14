@@ -9,6 +9,8 @@ import {
   getAllModularManifests,
   getModularCatalogStats,
   listArchitecturesForSubfamily,
+  listDiscoveredCustomModelSlugs,
+  loadAllCustomModels,
   resolveModularArchitecture,
 } from './engine/models'
 import { parseConfig } from './engine/spec'
@@ -227,4 +229,90 @@ describe('Hierarchical 3-Tier Engine (Family -> Subfamily -> Modular Architectur
     }
     expect(verifiedCount).toBeGreaterThanOrEqual(460)
   })
+
+  it(
+    'discovers, loads, and validates all 1,203 individual pluggable custom model files across 2D, 3D Atlas, and Watch Live Explanation',
+    async () => {
+      const slugs = listDiscoveredCustomModelSlugs()
+      expect(slugs.length).toBeGreaterThanOrEqual(1203)
+
+      const loaded = await loadAllCustomModels()
+      expect(loaded.length).toBeGreaterThanOrEqual(1203)
+
+      const state1 = {
+        preset: 1 as const,
+        expandedIds: new Set<string>(),
+        collapsedIds: new Set<string>(),
+        selectedLayer: 0,
+        selectedVisionLayer: 0,
+        selectedNodeId: null,
+        focusedNodeId: null,
+      }
+
+      let checked = 0
+      for (const bp of loaded) {
+        expect(bp.isCustomModelFile).toBe(true)
+        expect(bp.repoId).toContain('/')
+        expect(bp.mechanisms.length).toBeGreaterThanOrEqual(2)
+        expect(bp.liveExplanation?.focusSummary.length).toBeGreaterThan(8)
+
+        const rawCfg: Record<string, any> = {
+          model_type: bp.subfamilyId.split('.').pop(),
+          hidden_size: bp.defaultDims?.hidden ?? 768,
+          num_hidden_layers: bp.defaultDims?.layers ?? 12,
+          num_attention_heads: bp.defaultDims?.heads ?? 12,
+          num_key_value_heads: bp.defaultDims?.kvHeads ?? bp.defaultDims?.heads ?? 12,
+          intermediate_size: bp.defaultDims?.intermediate ?? 3072,
+          vocab_size: bp.defaultDims?.vocab ?? 32000,
+          ...(bp.family === 'vision' ? { image_size: 224, patch_size: 16 } : {}),
+          ...(bp.defaultDims?.experts ? { num_experts: bp.defaultDims.experts, num_experts_per_tok: bp.defaultDims.activeExperts ?? 2 } : {}),
+        }
+        const spec = parseConfig(rawCfg, bp.repoId)
+        expect(spec.customBlueprint?.slug).toBe(bp.slug)
+        expect(spec.customArch?.isCustomCurated).toBe(true)
+
+        const tree = buildSemanticTree(spec, [], 0, 0)
+        const layout = computeDiagramLayout(tree, spec, state1)
+        const svg = renderSemanticDiagram(layout, spec, state1)
+        expect(svg).toContain('<svg')
+        expect(svg).not.toMatch(/\bNaN\b|>undefined</)
+        if (spec.subfamilyGraph) {
+          // Verify generic Domain:/Subfamily: callout boilerplate is replaced by authentic specs
+          expect(svg).not.toContain('Subfamily:')
+        }
+
+        const tokens = spec.modality !== 'vision' ? tokenizeEffectivePrompt('Verify custom model', spec) : []
+        const grid = spec.vision ? buildVisionPatches(spec) : null
+        const atlas = buildModelAtlas(spec, {
+          preset: 2,
+          depth: 'compact',
+          selectedLayer: 0,
+          selectedVisionLayer: 0,
+          tokens,
+          grid,
+        })
+        expect(atlas.blocks.length).toBeGreaterThanOrEqual(4)
+
+        const flow = buildFlowTimeline(spec, tree, layout, {
+          prompt: 'Verify custom model',
+          preset: 2,
+          selectedLayer: 0,
+          selectedVisionLayer: 0,
+        })
+        expect(flow.length).toBeGreaterThanOrEqual(3)
+        const firstNar = narrateStage(flow[0], {
+          spec,
+          tokens: tokens.map(t => t.text),
+          grid,
+          layer: 0,
+          visionLayer: 0,
+        })
+        expect(firstNar.headline.length).toBeGreaterThan(2)
+        expect(firstNar.body.length).toBeGreaterThanOrEqual(1)
+        checked += 1
+      }
+      expect(checked).toBeGreaterThanOrEqual(1203)
+    },
+    30000
+  )
 })

@@ -6,7 +6,13 @@
 import type { MetadataCoverage, TensorInfo, TensorRef } from '../../graph/types'
 import { buildSubfamilyEngineIR, classifyDomainArchitecture } from '../domains/classifier'
 import { resolveModularArchitecture } from '../models'
-import type { ArchSpec, StructuralModuleNode, StructuralOpKind, StructuralSpec } from '../spec'
+import {
+  applyCustomBlueprintToSpec,
+  type ArchSpec,
+  type StructuralModuleNode,
+  type StructuralOpKind,
+  type StructuralSpec,
+} from '../spec'
 
 const QUANT_SCALE_RE = /(?:^|\.)(?:weight_scale(?:_inv)?|scale_inv|input_scale|activation_scale|weight_amax|amax|qzeros|outer_scale_denominator)$/i
 const PACKED_NVFP4_SIDE_RE = /(_scale|_amax|_outer_scale_denominator)$/
@@ -465,7 +471,7 @@ export function buildStructuralArchSpec(
     modelType: rawCfg?.model_type ?? null,
     pipelineClass: pipelineClass ?? null,
   })
-  return {
+  const assembled: ArchSpec = {
     name,
     model_type: mt,
     architecture: arch,
@@ -523,4 +529,5 @@ export function buildStructuralArchSpec(
       issues: [],
     },
   }
+  return applyCustomBlueprintToSpec(assembled, name)
 }

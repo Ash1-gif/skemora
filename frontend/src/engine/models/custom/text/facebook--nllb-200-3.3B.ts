@@ -1,0 +1,51 @@
+import { defineCustomModel } from '../defineCustomModel'
+
+export default defineCustomModel({
+  "repoId": "facebook/nllb-200-3.3B",
+  "archKey": "facebook_nllb_200_3_3b_arch",
+  "family": "text",
+  "subfamilyId": "text.encoder_decoder",
+  "priority": "P2",
+  "displayName": "NLLB-200 3.3B",
+  "paperOrFamily": "facebook - Sequence-to-Sequence Encoder-Decoder",
+  "summary": "NLLB-200 3.3B (facebook/nllb-200-3.3B) implements Sequence-to-Sequence Encoder-Decoder via M2M100ForConditionalGeneration (24 layers, D=2048; 195,055 HF downloads).",
+  "mechanisms": [
+    "M2M100ForConditionalGeneration backbone (m2m_100)",
+    "24 layers with D=2048, 16 heads",
+    "Subfamily family grammar: Sequence-to-Sequence Encoder-Decoder"
+  ],
+  "defaultDims": {
+    "hidden": 2048,
+    "layers": 24,
+    "heads": 16,
+    "intermediate": 8192,
+    "vocab": 256206,
+    "contextLength": 1024
+  },
+  "diagram2d": {
+    "inputLabel": "Tokenized sequence [B, S]",
+    "outputLabel": "Token logits / contextual embeddings",
+    "leftCallouts": [
+      {
+        "title": "Context Window",
+        "detail": "1,024 tokens"
+      }
+    ],
+    "rightCallouts": [
+      {
+        "title": "24 layers / 16 heads",
+        "detail": "D=2048 - M2M100ForConditionalGeneration"
+      }
+    ]
+  },
+  "atlas3d": {
+    "focusLabel": "NLLB-200 3.3B Tensor Flow",
+    "layoutStyle": "vertical_spine",
+    "stages": []
+  },
+  "liveExplanation": {
+    "tourTitle": "NLLB-200 3.3B Live Walkthrough",
+    "focusSummary": "Traces NLLB-200 3.3B across Sequence-to-Sequence Encoder-Decoder (24 layers, D=2048).",
+    "stageNarrations": {}
+  }
+})

@@ -11,7 +11,12 @@ import {
   classifyDomainArchitecture,
   unwrapCompositeConfig,
 } from './domains/classifier'
-import { resolveModularArchitecture, type CustomArchitectureSpec } from './models'
+import {
+  getCustomModelBlueprint,
+  resolveModularArchitecture,
+  type CustomArchitectureSpec,
+  type CustomModelBlueprint,
+} from './models'
 import {
   DUAL_ENCODER_ARCHITECTURES,
   ENCODER_ONLY_ARCH_RE,
@@ -325,6 +330,7 @@ export interface ArchSpec {
   domainClassification?: DomainClassification | null
   subfamilyGraph?: SubfamilyEngineIR | null
   customArch?: CustomArchitectureSpec | null
+  customBlueprint?: CustomModelBlueprint | null
   perLayerSchedule?: PerLayerSchedule | null
   quantization?: QuantizationInfo | null
   requires_trust_remote_code?: boolean
@@ -1399,6 +1405,81 @@ function buildDomainArchSpec(
   }
 }
 
+export function applyCustomBlueprintToSpec(spec: ArchSpec, name: string): ArchSpec {
+  const bp = getCustomModelBlueprint(name)
+  if (!bp) return spec
+  spec.customBlueprint = bp
+  if (!spec.customArch || !spec.customArch.isCustomCurated) {
+    spec.customArch = {
+      archKey: bp.archKey,
+      family: bp.family,
+      displayName: bp.displayName,
+      paperOrFamily: bp.paperOrFamily,
+      architectureSummary: bp.summary,
+      distinctiveMechanisms: bp.mechanisms,
+      liveExplanationFocus: bp.liveExplanation?.focusSummary ?? '',
+      isCustomCurated: true,
+    }
+  }
+  const ir = spec.subfamilyGraph
+  if (ir) {
+    if (bp.diagram2d?.inputLabel) ir.inputLabel = bp.diagram2d.inputLabel
+    if (bp.diagram2d?.outputLabel) ir.outputLabel = bp.diagram2d.outputLabel
+    if (bp.diagram2d?.leftCallouts?.length) ir.customLeftCallouts = bp.diagram2d.leftCallouts
+    if (bp.diagram2d?.rightCallouts?.length) ir.customRightCallouts = bp.diagram2d.rightCallouts
+    if (bp.atlas3d?.layoutStyle) ir.customAtlasLayout = bp.atlas3d.layoutStyle
+    if (bp.liveExplanation?.tourTitle) ir.customTourTitle = bp.liveExplanation.tourTitle
+    if (bp.liveExplanation?.focusSummary) ir.customLiveFocus = bp.liveExplanation.focusSummary
+    if (bp.liveExplanation?.stageNarrations) ir.customStageNarrations = bp.liveExplanation.stageNarrations
+
+    // Apply bespoke 2D/3D stage specs and overrides
+    const overrideMap = bp.diagram2d?.stageOverrides ?? {}
+    const customStageMap = new Map((bp.diagram2d?.stages ?? []).map(s => [s.id, s]))
+    const atlasMap = new Map((bp.atlas3d?.stages ?? []).map(s => [s.stageId, s]))
+
+    for (const node of ir.nodes) {
+      const ov = overrideMap[node.id]
+      const cs = customStageMap.get(node.id)
+      const a3 = atlasMap.get(node.id)
+      if (cs) {
+        node.label = cs.label
+        node.badge = cs.badge
+        node.opKind = cs.opKind
+        if (cs.repeatCount && cs.repeatCount > 0) node.repeatCount = cs.repeatCount
+        node.shapeStr = cs.shapeExpr
+        node.formula = cs.formula
+        node.summary = cs.summary
+        if (cs.innerBlocks?.length) node.innerBlocks = cs.innerBlocks
+        if (cs.leftPill) node.leftPill = cs.leftPill
+        if (cs.callout) node.callout = cs.callout
+        if (cs.column) node.column = cs.column
+        if (cs.previewKind) node.previewKind = cs.previewKind
+      }
+      if (ov) {
+        if (ov.label) node.label = ov.label
+        if (ov.badge) node.badge = ov.badge
+        if (ov.opKind) node.opKind = ov.opKind
+        if (ov.repeatCount && ov.repeatCount > 0) node.repeatCount = ov.repeatCount
+        if (ov.shapeExpr) node.shapeStr = ov.shapeExpr
+        if (ov.formula) node.formula = ov.formula
+        if (ov.summary) node.summary = ov.summary
+        if (ov.innerBlocks?.length) node.innerBlocks = ov.innerBlocks
+        if (ov.leftPill) node.leftPill = ov.leftPill
+        if (ov.callout) node.callout = ov.callout
+      }
+      if (a3) {
+        node.atlasArchetype = a3.archetype
+        if (a3.matrixCount != null) node.matrixCount = a3.matrixCount
+        if (a3.headCount != null) node.headCount = a3.headCount
+        if (a3.spatialScale) node.spatialScale = a3.spatialScale
+        if (a3.skipToStageId) node.skipToStageId = a3.skipToStageId
+        if (a3.bridgeLabel) node.bridgeLabel = a3.bridgeLabel
+      }
+    }
+  }
+  return spec
+}
+
 function finalizeDomainSpec(
   spec: ArchSpec,
   rawCfg: Record<string, any>,
@@ -1433,16 +1514,36 @@ function finalizeDomainSpec(
       customSpec: spec.customArch,
     })
   }
-  return spec
+  return applyCustomBlueprintToSpec(spec, name)
 }
 
 export function parseConfig(rawCfgInput: Record<string, any>, name = 'model', ctx?: ParseConfigContext): ArchSpec {
+  const bp = getCustomModelBlueprint(name)
+  const hydratedInput =
+    bp?.defaultDims &&
+    rawCfgInput &&
+    rawCfgInput.hidden_size == null &&
+    rawCfgInput.d_model == null &&
+    rawCfgInput.n_embd == null &&
+    rawCfgInput.text_config == null &&
+    rawCfgInput.vision_config == null
+      ? {
+          ...rawCfgInput,
+          ...(bp.defaultDims.hidden != null ? { hidden_size: bp.defaultDims.hidden } : {}),
+          ...(bp.defaultDims.layers != null ? { num_hidden_layers: bp.defaultDims.layers } : {}),
+          ...(bp.defaultDims.heads != null ? { num_attention_heads: bp.defaultDims.heads } : {}),
+          ...(bp.defaultDims.kvHeads != null ? { num_key_value_heads: bp.defaultDims.kvHeads } : {}),
+          ...(bp.defaultDims.intermediate != null ? { intermediate_size: bp.defaultDims.intermediate } : {}),
+          ...(bp.defaultDims.vocab != null ? { vocab_size: bp.defaultDims.vocab } : {}),
+          ...(bp.defaultDims.contextLength != null ? { max_position_embeddings: bp.defaultDims.contextLength } : {}),
+        }
+      : rawCfgInput
   const rawCfg =
-    rawCfgInput?.model_type === 'moondream1' && rawCfgInput?.config && typeof rawCfgInput.config === 'object'
-      ? { ...rawCfgInput, ...rawCfgInput.config }
-      : rawCfgInput?.llm_cfg && typeof rawCfgInput.llm_cfg === 'object'
-        ? { ...rawCfgInput, llm_config: rawCfgInput.llm_cfg }
-        : rawCfgInput
+    hydratedInput?.model_type === 'moondream1' && hydratedInput?.config && typeof hydratedInput.config === 'object'
+      ? { ...hydratedInput, ...hydratedInput.config }
+      : hydratedInput?.llm_cfg && typeof hydratedInput.llm_cfg === 'object'
+        ? { ...hydratedInput, llm_config: hydratedInput.llm_cfg }
+        : hydratedInput
   const unwrapped = unwrapCompositeConfig(rawCfg)
   const outerArch = String(unwrapped.outerArchitectures[0] || '?')
   const outerMt = unwrapped.outerModelType || 'unknown'
@@ -1489,7 +1590,7 @@ export function parseConfig(rawCfgInput: Record<string, any>, name = 'model', ct
       domainSpec.perLayerSchedule = domainProbe.perLayerSchedule
       domainSpec.quantization = domainProbe.classification.quantization ?? null
       domainSpec.requires_trust_remote_code = domainProbe.classification.requiresTrustRemoteCode ?? false
-      return domainSpec
+      return applyCustomBlueprintToSpec(domainSpec, name)
     }
   }
 
@@ -1516,7 +1617,7 @@ export function parseConfig(rawCfgInput: Record<string, any>, name = 'model', ct
         domainSpec.perLayerSchedule = domainProbe.perLayerSchedule
         domainSpec.quantization = domainProbe.classification.quantization ?? null
         domainSpec.requires_trust_remote_code = domainProbe.classification.requiresTrustRemoteCode ?? false
-        return domainSpec
+        return applyCustomBlueprintToSpec(domainSpec, name)
       }
     }
     throw err

@@ -1,0 +1,51 @@
+import { defineCustomModel } from '../defineCustomModel'
+
+export default defineCustomModel({
+  "repoId": "intfloat/e5-base-v2",
+  "archKey": "intfloat_e5_base_v2_arch",
+  "family": "text",
+  "subfamilyId": "text.encoder_only_postln",
+  "priority": "P1",
+  "displayName": "E5 Base v2",
+  "paperOrFamily": "intfloat - Bidirectional Encoder (Post-LN / Classic)",
+  "summary": "E5 Base v2 (intfloat/e5-base-v2) implements Bidirectional Encoder (Post-LN / Classic) via BertModel (12 layers, D=768; 970,737 HF downloads).",
+  "mechanisms": [
+    "BertModel backbone (bert)",
+    "12 layers with D=768, 12 heads",
+    "Subfamily family grammar: Bidirectional Encoder (Post-LN / Classic)"
+  ],
+  "defaultDims": {
+    "hidden": 768,
+    "layers": 12,
+    "heads": 12,
+    "intermediate": 3072,
+    "vocab": 30522,
+    "contextLength": 512
+  },
+  "diagram2d": {
+    "inputLabel": "Tokenized sequence [B, S]",
+    "outputLabel": "Token logits / contextual embeddings",
+    "leftCallouts": [
+      {
+        "title": "Context Window",
+        "detail": "512 tokens"
+      }
+    ],
+    "rightCallouts": [
+      {
+        "title": "12 layers / 12 heads",
+        "detail": "D=768 - BertModel"
+      }
+    ]
+  },
+  "atlas3d": {
+    "focusLabel": "E5 Base v2 Tensor Flow",
+    "layoutStyle": "vertical_spine",
+    "stages": []
+  },
+  "liveExplanation": {
+    "tourTitle": "E5 Base v2 Live Walkthrough",
+    "focusSummary": "Traces E5 Base v2 across Bidirectional Encoder (Post-LN / Classic) (12 layers, D=768).",
+    "stageNarrations": {}
+  }
+})

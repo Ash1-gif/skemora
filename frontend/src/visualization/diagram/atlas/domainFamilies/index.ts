@@ -8,6 +8,13 @@ import type { ArchSpec } from '../../../../engine/spec'
 import type { ConcreteTopologyNode, DomainFamilyId } from '../../../../engine/domains/types'
 import { AtlasBuilder, type AtlasBlock, type AtlasRole, type FlowPair, seqLen } from '../core'
 
+export {
+  buildStageTensorAssembly,
+  resolveAtlasArchetype,
+  type StageAssemblyContext,
+  type StageAssemblyResult,
+} from './tensorAssemblies'
+
 export interface DomainAtlasGeometry {
   w: number
   h: number

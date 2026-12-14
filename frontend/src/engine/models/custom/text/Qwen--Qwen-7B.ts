@@ -1,0 +1,51 @@
+import { defineCustomModel } from '../defineCustomModel'
+
+export default defineCustomModel({
+  "repoId": "Qwen/Qwen-7B",
+  "archKey": "qwen_qwen_7b_arch",
+  "family": "text",
+  "subfamilyId": "text.causal_dense_llm",
+  "priority": "P3",
+  "displayName": "Qwen-7B",
+  "paperOrFamily": "Qwen - Causal Dense LLM Decoder",
+  "summary": "Qwen-7B (Qwen/Qwen-7B) implements Causal Dense LLM Decoder via QWenLMHeadModel (32 layers, D=4096; 28,480 HF downloads).",
+  "mechanisms": [
+    "QWenLMHeadModel backbone (qwen)",
+    "32 layers with D=4096, 32 heads",
+    "Subfamily family grammar: Causal Dense LLM Decoder"
+  ],
+  "defaultDims": {
+    "hidden": 4096,
+    "layers": 32,
+    "heads": 32,
+    "intermediate": 22016,
+    "vocab": 151936,
+    "contextLength": 32768
+  },
+  "diagram2d": {
+    "inputLabel": "Tokenized sequence [B, S]",
+    "outputLabel": "Token logits / contextual embeddings",
+    "leftCallouts": [
+      {
+        "title": "Context Window",
+        "detail": "32,768 tokens"
+      }
+    ],
+    "rightCallouts": [
+      {
+        "title": "32 layers / 32 heads",
+        "detail": "D=4096 - QWenLMHeadModel"
+      }
+    ]
+  },
+  "atlas3d": {
+    "focusLabel": "Qwen-7B Tensor Flow",
+    "layoutStyle": "vertical_spine",
+    "stages": []
+  },
+  "liveExplanation": {
+    "tourTitle": "Qwen-7B Live Walkthrough",
+    "focusSummary": "Traces Qwen-7B across Causal Dense LLM Decoder (32 layers, D=4096).",
+    "stageNarrations": {}
+  }
+})

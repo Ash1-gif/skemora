@@ -178,9 +178,12 @@ describe('Phase 4 & 5 Gate: 66 Traits, Multi-Subfolder SafeTensors, 268 Sub-Fami
 
       const adapted = adaptModelGraphIR({ graph: res.graph, storyboard: res.storyboard, topology: res.topology, manifest: audioManifest })
       expect(adapted.spec.subfamilyGraph?.nodes.some(n => Boolean(n.callout))).toBe(true)
-      const svg = adapted.renderSvg({ preset: 2 })
-      expect(svg).toContain('<svg')
-      expect(svg).not.toContain('NaN')
+      const exports4 = adapted.exportAll4Modes({ preset: 2 })
+      for (const mode of ['workspace', 'preset1', 'preset2', 'preset3'] as const) {
+        expect(exports4[mode].svg).toContain('<svg')
+        expect(exports4[mode].svg).not.toContain('NaN')
+        expect(exports4[mode].layout.allNodes.size).toBeGreaterThan(0)
+      }
     }
   })
 })

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { ArchSpec } from '../../../engine/spec'
 import { buildArchitectureIR } from '../../../engine/ir/architectureIR'
-import type { VisionPatchGrid } from '../../../engine/semantic/flowSimulation'
+import type { VisionPatchGrid } from '../../../core/explainer'
 import { AtlasBuilder, GAP_X, GAP_Y, featLen, fmtNum, seqLen, type AtlasBlock, type AtlasLayout, type AtlasOptions, type AtlasSection, type ColumnState } from './core'
 import { textLayerCfg, visionLayerCfg } from './layerConfig'
 import { buildLayerStack } from './layer'

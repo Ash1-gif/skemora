@@ -1,6 +1,7 @@
 /**
  * Generates compact O(1) Catalog Index (`frontend/src/catalog/index.generated.ts`)
  * + lazy `() => import('./packs/...')` loaders across all sharded Layer-3 model packs.
+ * String-interns repeated pack/family/subfamily/priority values to keep bundle bloat minimal.
  * Run automatically via `predev` and `prebuild`.
  */
 import fs from 'node:fs'
@@ -15,12 +16,21 @@ const PACKS_DIR = path.join(CATALOG_DIR, 'packs')
 
 type CompactCatalogTuple = [
   repoId: string,
-  packId: string,
-  familyId: string,
-  subFamilyId: string,
+  packIdx: number,
+  famIdx: number,
+  subIdx: number,
   displayName: string,
-  tags: string[],
+  prioIdx: number,
 ]
+
+function intern(list: string[], map: Map<string, number>, val: string): number {
+  const existing = map.get(val)
+  if (existing !== undefined) return existing
+  const idx = list.length
+  list.push(val)
+  map.set(val, idx)
+  return idx
+}
 
 async function main() {
   const famDirs = fs
@@ -28,24 +38,37 @@ async function main() {
     .filter(d => fs.statSync(path.join(PACKS_DIR, d)).isDirectory())
     .sort()
 
+  const packs: string[] = []
+  const packMap = new Map<string, number>()
+  const fams: string[] = []
+  const famMap = new Map<string, number>()
+  const subs: string[] = []
+  const subMap = new Map<string, number>()
+  const prios: string[] = []
+  const prioMap = new Map<string, number>()
+
   const entries: CompactCatalogTuple[] = []
   const packLoaders: Array<[string, string]> = []
 
   for (const fam of famDirs) {
     const dir = path.join(PACKS_DIR, fam)
     const files = fs.readdirSync(dir).filter(f => f.endsWith('.pack.ts')).sort()
+    const famIdx = intern(fams, famMap, fam)
+
     for (const file of files) {
       const packId = `${fam}/${file.replace('.pack.ts', '')}`
       const relImport = `./packs/${fam}/${file.replace(/\.ts$/, '')}`
       packLoaders.push([packId, relImport])
+      const packIdx = intern(packs, packMap, packId)
 
       const mod = (await import(path.join(dir, file))) as { default: CuratedModelRecord[] }
       for (const rec of mod.default) {
         const subId = rec.extendsSubFamily
         const priority = typeof rec.verifiedSpecs?.priority === 'string' ? rec.verifiedSpecs.priority : 'P3'
-        const tags = [priority, fam, subId]
+        const subIdx = intern(subs, subMap, subId)
+        const prioIdx = intern(prios, prioMap, priority)
         for (const repoId of rec.repoIds) {
-          entries.push([repoId, packId, fam, subId, rec.displayName, tags])
+          entries.push([repoId, packIdx, famIdx, subIdx, rec.displayName, prioIdx])
         }
       }
     }
@@ -61,17 +84,26 @@ async function main() {
 import type { CuratedModelRecord } from '../core/ir'
 import type { CatalogIndexEntry } from './types'
 
-// Tuple layout: [repoId, packId, familyId, subFamilyId, displayName, tags]
-const RAW_CATALOG: Array<[string, string, string, string, string, string[]]> = ${JSON.stringify(entries)}
+const PACKS: string[] = ${JSON.stringify(packs)}
+const FAMS: string[] = ${JSON.stringify(fams)}
+const SUBS: string[] = ${JSON.stringify(subs)}
+const PRIOS: string[] = ${JSON.stringify(prios)}
 
-export const CATALOG_SEARCH_LIST: CatalogIndexEntry[] = RAW_CATALOG.map(t => ({
-  repoId: t[0],
-  packId: t[1],
-  familyId: t[2],
-  subFamilyId: t[3],
-  displayName: t[4],
-  tags: t[5],
-}))
+// Tuple layout: [repoId, packIdx, famIdx, subIdx, displayName, prioIdx]
+const RAW_CATALOG: Array<[string, number, number, number, string, number]> = ${JSON.stringify(entries)}
+
+export const CATALOG_SEARCH_LIST: CatalogIndexEntry[] = RAW_CATALOG.map(t => {
+  const familyId = FAMS[t[2]]
+  const subFamilyId = SUBS[t[3]]
+  return {
+    repoId: t[0],
+    packId: PACKS[t[1]],
+    familyId,
+    subFamilyId,
+    displayName: t[4],
+    tags: [PRIOS[t[5]], familyId, subFamilyId],
+  }
+})
 
 export const CATALOG_INDEX_BY_REPO: ReadonlyMap<string, CatalogIndexEntry> = new Map(
   CATALOG_SEARCH_LIST.map(e => [e.repoId.toLowerCase(), e])

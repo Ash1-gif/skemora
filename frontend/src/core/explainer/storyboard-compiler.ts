@@ -17,12 +17,22 @@ import type {
   TensorTopology,
 } from '../ir'
 import { validateStoryboardIR } from '../ir'
-import type { FlowAnimationKind, FlowStage, FlowStageRole } from '../../engine/semantic/flowSimulation'
-import type { WalkthroughStep } from '../../engine/semantic/walkthroughSteps'
-import type { TensorInfo } from '../../graph/types'
-import type { StageNarration } from '../../visualization/diagram/scene3dNarration'
-import type { AtlasRole } from '../../visualization/diagram/scene3dModels'
+import type {
+  AtlasRole,
+  FlowAnimationKind,
+  FlowStage,
+  FlowStageRole,
+  StageNarration,
+  WalkthroughStep,
+} from './flowTypes'
 import { applyExplanationPatches } from '../compiler/patch-applier'
+
+export interface ExplainerTensorRef {
+  name: string
+  shape: number[] | null
+  dtype: string | null
+  numel: number | null
+}
 
 export interface CompileStoryboardInput {
   modelId: string
@@ -92,6 +102,145 @@ function smartPaceBeats(rawBeats: ExplanationBeat[], targetMax = 8): Explanation
   return merged.filter((_, i) => keep.has(i))
 }
 
+function buildMultiComponentTransitions(
+  input: CompileStoryboardInput,
+  validNodeIds: ReadonlySet<string>,
+  validEdgeIds: ReadonlySet<string>
+): ExplanationBeat[] {
+  const { family, manifest, topology, graph } = input
+  const m = graph.metrics
+  const nodesById = new Map(graph.nodes.map(n => [n.id, n]))
+  const out: ExplanationBeat[] = []
+
+  // Detect distinct top-level component namespaces (e.g. transformer, vae, text_encoder, unet, vocoder, visual)
+  const componentCounts = new Map<string, number>()
+  for (const t of topology.allTensors) {
+    const seg = t.key.split('.')[0]?.toLowerCase() ?? ''
+    if (!seg || seg === 'model') continue
+    componentCounts.set(seg, (componentCounts.get(seg) ?? 0) + 1)
+  }
+
+  const pickEdge = (...ids: string[]) => ids.find(id => validEdgeIds.has(id))
+  const edgeInStem = pickEdge('edge.in_stem')
+  const edgeStemBb = pickEdge('edge.stem_bb')
+  const edgeMmProj = pickEdge('edge.mm_proj')
+  const edgeProjBb = pickEdge('edge.proj_bb')
+  const edgeAuxBb = pickEdge('edge.aux_bb')
+  const edgeBbHead = pickEdge('edge.bb_head')
+
+  const isMultiComp =
+    manifest.source === 'multi_component_index' ||
+    nodesById.has('mm_tower') ||
+    nodesById.has('aux_cond') ||
+    componentCounts.size >= 2
+
+  // 1) Stem / Token or Latent Patchification beat (high-signal on all non-text & multimodal models)
+  const stemNode = nodesById.get('stem')
+  if (stemNode && (family.id !== 'text' || isMultiComp)) {
+    const dimLabel = m.dModel ? `D=${m.dModel}` : 'latent representation'
+    const stemTensors = (stemNode.claimedTensors ?? []).slice(0, 6).map(t => t.name)
+    out.push({
+      id: 'macro.stem',
+      title: stemNode.label,
+      subtitle: stemNode.sublabel ?? `${topology.globalTensors.length} global stem tensors`,
+      preset: 2,
+      expandNodeIds: ['stem'],
+      focusNodeIds: ['input', 'stem'],
+      ...(edgeInStem ? { traceEdges: [{ edgeId: edgeInStem, tensorShapeLabel: nodesById.get('input')?.label ?? 'Model Input' }] } : {}),
+      formulaLatex: stemNode.formulaLatex ?? (m.dModel ? `z_0 = Stem(x) ∈ [B, ..., ${m.dModel}]` : 'z_0 = Stem(x)'),
+      narration: `${stemNode.label} ingests raw inputs into continuous ${dimLabel} embeddings${stemNode.sublabel ? ` (${stemNode.sublabel})` : ''} before entering the main ${family.displayName} stack.`,
+      insightCallout: `Converts raw modality inputs into uniform ${dimLabel} tensors with positional or spectral alignment.`,
+      contrastTag: stemNode.badges?.[0] ?? 'Input Stem',
+      ...(stemTensors.length > 0 ? { highlightTensors: stemTensors } : {}),
+      stageKind: family.id === 'vision' || family.id === 'video' ? 'embed' : 'tokens',
+      importance: 2,
+    })
+  }
+
+  // 2) Cross-Modal Tower -> Alignment Projector -> Backbone boundary (VLMs, Audio-LLMs, Unified Omni)
+  if (nodesById.has('mm_tower') && nodesById.has('mm_projector')) {
+    const mmTower = nodesById.get('mm_tower')!
+    const mmProj = nodesById.get('mm_projector')!
+    const trace = [
+      ...(edgeMmProj ? [{ edgeId: edgeMmProj, tensorShapeLabel: mmTower.tensorOut ?? 'Modality Tokens' }] : []),
+      ...(edgeProjBb ? [{ edgeId: edgeProjBb, tensorShapeLabel: m.dModel ? `[B, N_mod, ${m.dModel}]` : '[B, N_mod, D]' }] : []),
+    ]
+    out.push({
+      id: 'macro.comp.mm_bridge',
+      title: `${mmTower.label} -> Projector Handoff`,
+      subtitle: `${mmTower.sublabel ?? 'Encoder Tower'} -> ${mmProj.label}`,
+      preset: 2,
+      expandNodeIds: ['mm_tower', 'mm_projector'],
+      focusNodeIds: ['mm_tower', 'mm_projector', 'backbone'],
+      ...(trace.length > 0 ? { traceEdges: trace } : {}),
+      formulaLatex: m.dModel ? `Z_proj = Projector(E_mod(x)) ∈ [B, N, ${m.dModel}]` : 'Z_proj = Projector(E_mod(x))',
+      narration: `${mmTower.label} extracts patch/acoustic features and passes them across ${mmProj.label} to align dimensions into the main backbone latent space.`,
+      insightCallout: 'Bridges modality-specific encoder widths into the shared reasoning space with learned spatial/temporal pooling.',
+      contrastTag: 'Cross-Modal Bridge',
+      highlightTensors: (mmTower.claimedTensors ?? []).concat(mmProj.claimedTensors ?? []).slice(0, 6).map(t => t.name),
+      stageKind: 'merger',
+      importance: 3,
+    })
+  }
+
+  // 3) Conditioning / Auxiliary Component Handoff (Prompt Text Encoders + Timestep / Flow Conditioning)
+  const auxNode = nodesById.get('aux_cond')
+  const hasTextEnc = componentCounts.has('text_encoder') || componentCounts.has('text_encoder_2') || componentCounts.has('t5')
+  if (auxNode || hasTextEnc) {
+    const textCount = (componentCounts.get('text_encoder') ?? 0) + (componentCounts.get('text_encoder_2') ?? 0)
+    const condLabel = auxNode?.label ?? 'Prompt & Timestep Conditioning'
+    const focusTarget = auxNode ? ['aux_cond', 'backbone'] : ['stem', 'backbone']
+    const trace = edgeAuxBb
+      ? [{ edgeId: edgeAuxBb, tensorShapeLabel: '[B, L_cond + 1, D_cond]' }]
+      : edgeStemBb
+        ? [{ edgeId: edgeStemBb, tensorShapeLabel: '[B, L_cond, D]' }]
+        : []
+    out.push({
+      id: 'macro.comp.conditioning',
+      title: `${condLabel} Handoff`,
+      subtitle: textCount > 0 ? `${textCount} conditioning encoder tensors` : (auxNode?.sublabel ?? 'Conditioning Stream'),
+      preset: 2,
+      ...(auxNode ? { expandNodeIds: ['aux_cond'] } : {}),
+      focusNodeIds: focusTarget,
+      ...(trace.length > 0 ? { traceEdges: trace } : {}),
+      formulaLatex: 'c = [TextEnc(prompt), MLP(sin(ω·t), cos(ω·t))]',
+      narration: `Injects ${textCount > 0 ? `${textCount} text-encoder keys and ` : ''}continuous timestep / guidance signals across conditioning projections into every block of ${graph.displayName}.`,
+      insightCallout: 'Conditioning channels modulate layer scales and cross-attention keys at every denoising or synthesis step.',
+      contrastTag: 'Conditioning Stream',
+      stageKind: 'norm',
+      importance: 3,
+    })
+  }
+
+  // 4) VAE / Vocoder / Spatial Latent Decode Component Boundary
+  const hasVaeComp = componentCounts.has('vae') || componentCounts.has('dvae') || componentCounts.has('vocoder')
+  if (hasVaeComp && validNodeIds.has('head')) {
+    const compName = componentCounts.has('vae')
+      ? 'VAE Spatial Decoder'
+      : componentCounts.has('vocoder')
+        ? 'Neural Acoustic Vocoder'
+        : 'Discrete VAE Codec'
+    const vaeCount = (componentCounts.get('vae') ?? 0) + (componentCounts.get('dvae') ?? 0) + (componentCounts.get('vocoder') ?? 0)
+    const headNode = nodesById.get('head')!
+    out.push({
+      id: 'macro.comp.codec_decode',
+      title: `${compName} Boundary`,
+      subtitle: `${vaeCount} verified codec tensors -> ${headNode.label}`,
+      preset: 2,
+      focusNodeIds: ['backbone', 'head', 'output'],
+      ...(edgeBbHead ? { traceEdges: [{ edgeId: edgeBbHead, tensorShapeLabel: m.dModel ? `[B, N_lat, ${m.dModel}]` : '[B, C_lat, H, W]' }] } : {}),
+      formulaLatex: componentCounts.has('vocoder') ? 'y_wav = Vocoder(z_mel / z_rvq)' : 'x_hat = Decoder(z_0 / scale)',
+      narration: `Hands refined backbone latents across ${vaeCount} ${compName} SafeTensors weights to reconstruct high-resolution output frames or waveforms.`,
+      insightCallout: 'Decouples expensive iterative generation in compressed latent space from single-pass pixel or waveform decoding.',
+      contrastTag: `${vaeCount} Codec Tensors`,
+      stageKind: 'vae_codec',
+      importance: 3,
+    })
+  }
+
+  return out
+}
+
 /**
  * Compiles all 4 stages into a strictly validated StoryboardIR.
  */
@@ -99,6 +248,8 @@ export function compileStoryboard(input: CompileStoryboardInput): StoryboardIR {
   const { modelId, family, curatedRecord, manifest, topology, graph, variantBeats } = input
   const totalTensors = topology.allTensors.length
   const m = graph.metrics
+  const validNodeIds = new Set(graph.nodes.map(n => n.id))
+  const validEdgeIds = new Set(graph.edges.map(e => e.id))
 
   // Stage 1: Layer 1 Macro Hook enriched with real footprint numbers
   const macroRaw = family.buildMacroBeats({
@@ -130,8 +281,9 @@ export function compileStoryboard(input: CompileStoryboardInput): StoryboardIR {
     stageKind: 'embed',
   }
 
-  // Stage 2: Smart-paced Layer 0 Trait beats (target 6-10 total beats per model)
-  const pacedTraitBeats = smartPaceBeats(variantBeats, 6)
+  // Stage 2: Smart-paced Layer 0 Trait beats + Non-Text/Multi-Component boundary beats (targeting 5-9 beats)
+  const componentBeats = buildMultiComponentTransitions(input, validNodeIds, validEdgeIds)
+  const pacedTraitBeats = smartPaceBeats(variantBeats, componentBeats.length > 0 ? 5 : 6)
 
   // Stage 3: Automatic Heterogeneous Layer Variant Spotlight (whenever >1 structural cluster detected)
   const stage3Variants: ExplanationBeat[] = []
@@ -139,15 +291,15 @@ export function compileStoryboard(input: CompileStoryboardInput): StoryboardIR {
     const summaryPairs = graph.variants
       .map(v => `${v.label} (${v.layerIndices.length} layers)`)
       .join(' vs ')
-    const focusVariantIds = ['backbone', ...graph.variants.slice(0, 3).map(v => v.id)]
+    const focusVariantIds = ['backbone', ...graph.variants.slice(0, 3).map(v => v.id)].filter(id => validNodeIds.has(id))
     const switchTarget = graph.variants[1]?.layerIndices[0] ?? 0
     stage3Variants.push({
       id: 'macro.heterogeneous',
       title: `Heterogeneous Schedule (${graph.variants.length} Layer Variants)`,
       subtitle: summaryPairs,
       preset: 2,
-      expandNodeIds: graph.variants.slice(0, 2).map(v => v.id),
-      focusNodeIds: focusVariantIds,
+      expandNodeIds: graph.variants.slice(0, 2).map(v => v.id).filter(id => validNodeIds.has(id)),
+      focusNodeIds: focusVariantIds.length > 0 ? focusVariantIds : ['backbone'],
       variantLayerIndex: switchTarget,
       narration: `SafeTensors signature clustering across ${m.numLayers} layers discovered ${graph.variants.length} distinct structural blocks: ${summaryPairs}. Switching Layer Selector inspects each variant in place.`,
       insightCallout: 'Mixes specialized layer variants (e.g., dense warmup + sparse MoE or linear + full attention) cleanly across depth.',
@@ -162,7 +314,7 @@ export function compileStoryboard(input: CompileStoryboardInput): StoryboardIR {
     title: 'Output Head & SafeTensors Verification',
     subtitle: `${graph.claimedTensors.length}/${totalTensors} tensors verified (${graph.tensorCoveragePct}%)`,
     preset: 1,
-    focusNodeIds: ['head', 'output'],
+    focusNodeIds: ['head', 'output'].filter(id => validNodeIds.has(id)),
     narration: `Projects final normalized features into ${m.vocabSize ? `${m.vocabSize.toLocaleString()} output logits` : 'target task outputs'}. Verified structural mapping covers ${graph.claimedTensors.length}/${totalTensors} checkpoint keys (${graph.tensorCoveragePct}%).`,
     insightCallout: `${graph.tensorCoveragePct}% structural coverage across ${manifest.source} checkpoint topology.`,
     contrastTag: `${graph.tensorCoveragePct}% Coverage`,
@@ -170,23 +322,75 @@ export function compileStoryboard(input: CompileStoryboardInput): StoryboardIR {
     importance: 2,
   }
 
+  let prePatchBeats = smartPaceBeats(
+    [stage1Intro, ...stage3Variants, ...componentBeats.slice(0, 2), ...pacedTraitBeats, ...componentBeats.slice(2)],
+    8
+  )
+  prePatchBeats.push(closingBeat)
+
+  // Guarantee non-trivial models reach at least 5 distinct high-signal beats before Layer-3 overlays
+  const fillerCandidates: ExplanationBeat[] = [
+    {
+      id: 'macro.backbone_spine',
+      title: `${graph.variants[0]?.label ?? family.displayName} Spine`,
+      subtitle: `${Math.max(1, m.numLayers)} layers across ${graph.variants.length} block signature(s)`,
+      preset: 2,
+      focusNodeIds: [graph.variants[0]?.id, 'backbone'].filter((id): id is string => Boolean(id && validNodeIds.has(id))),
+      ...(validEdgeIds.has('edge.stem_bb') ? { traceEdges: [{ edgeId: 'edge.stem_bb', tensorShapeLabel: m.dModel ? `[B, N, ${m.dModel}]` : '[B, N, D]' }] } : {}),
+      narration: `Executes the core ${family.displayName} computational spine across ${Math.max(1, m.numLayers)} block layer(s), refining latent representations with residual stabilization.`,
+      insightCallout: 'Layer-by-layer residual updates progressively transform low-level inputs into task-ready abstractions.',
+      contrastTag: `${Math.max(1, m.numLayers)}x Spine`,
+      stageKind: 'layer_stack',
+      importance: 2,
+    },
+    {
+      id: 'macro.residual_flow',
+      title: 'Deep Representation & Feature Routing',
+      subtitle: `${graph.claimedTensors.length} mapped weights`,
+      preset: 3,
+      focusNodeIds: ['backbone', 'head'].filter(id => validNodeIds.has(id)),
+      ...(validEdgeIds.has('edge.bb_head') ? { traceEdges: [{ edgeId: 'edge.bb_head', tensorShapeLabel: m.dModel ? `[B, N, ${m.dModel}]` : '[B, N, D]' }] } : {}),
+      narration: `Routes normalized deep features from the final ${family.displayName} block into the task head while verifying shape alignment across all ${totalTensors} checkpoint keys.`,
+      insightCallout: 'Inspect Deep View (Preset 3) to drill directly into per-projection weights and activation pathways.',
+      contrastTag: 'Preset 3 Deep Ops',
+      stageKind: 'norm',
+      importance: 2,
+    },
+  ]
+
+  const existingIds = new Set(prePatchBeats.map(b => b.id))
+  for (const extra of fillerCandidates) {
+    if (prePatchBeats.length >= 5) break
+    if (!existingIds.has(extra.id) && extra.focusNodeIds.length > 0) {
+      // Insert before closingBeat so macro.output remains final beat
+      prePatchBeats.splice(prePatchBeats.length - 1, 0, extra)
+      existingIds.add(extra.id)
+    }
+  }
+
   let storyboard: StoryboardIR = {
     modelId,
     totalEstimatedSeconds: 0,
-    beats: [stage1Intro, ...stage3Variants, ...pacedTraitBeats, closingBeat],
+    beats: prePatchBeats,
   }
 
   // Stage 4: Layer 3 Curated ExplanationPatchOp[] Overlay
+  let explicitMinBeats: number | undefined
   if (curatedRecord?.explanationPatches && curatedRecord.explanationPatches.length > 0) {
+    for (const op of curatedRecord.explanationPatches) {
+      if (op.op === 'setPacing' && typeof op.maxBeats === 'number' && op.maxBeats > 0 && op.maxBeats < 5) {
+        explicitMinBeats = op.maxBeats
+      }
+    }
     storyboard = applyExplanationPatches(storyboard, curatedRecord.explanationPatches)
   }
 
   storyboard.totalEstimatedSeconds = Math.max(12, storyboard.beats.length * 6)
 
-  // Strict validator enforcing node IDs, expandNodeIds, and traceEdges[].edgeId against ModelGraphIR
-  const validNodeIds = new Set(graph.nodes.map(n => n.id))
-  const validEdgeIds = new Set(graph.edges.map(e => e.id))
-  const validation = validateStoryboardIR(storyboard, validNodeIds, validEdgeIds)
+  // Strict validator enforcing node IDs, expandNodeIds, traceEdges[].edgeId, non-filler length & zero placeholders
+  const validation = validateStoryboardIR(storyboard, validNodeIds, validEdgeIds, {
+    minBeats: explicitMinBeats ?? 5,
+  })
   if (!validation.ok) {
     throw new Error(`StoryboardCompiler validation failed for '${modelId}': ${validation.errors.join('; ')}`)
   }
@@ -291,7 +495,7 @@ export function storyboardToStageNarrations(storyboard: StoryboardIR, ir: ModelG
 export function storyboardToWalkthroughStepsFromIR(
   ir: ModelGraphIR,
   storyboard: StoryboardIR,
-  tensorsByName: Map<string, TensorInfo>
+  tensorsByName: Map<string, ExplainerTensorRef>
 ): WalkthroughStep[] {
   const irNodesById = new Map(ir.nodes.map(n => [n.id, n]))
 

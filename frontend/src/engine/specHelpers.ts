@@ -4,6 +4,7 @@
  * so UI components, semantic layout, and API pipeline avoid eager legacy bundle bloat.
  */
 import type { MetadataCoverage, TensorInfo } from '../graph/types'
+import type { DomainFamilyId } from './domains/types'
 import { completeTable, deltaAt, deltaParams, tableAt } from './families/qwen'
 import type { ArchSpec, SpecVerificationIssue, SpecVerificationResult } from './spec'
 
@@ -374,4 +375,75 @@ export function verifySpecAgainstTensors(
   }
   spec.verification = result
   return result
+}
+
+export type TraitCategory =
+  | 'attention'
+  | 'ffn'
+  | 'norm'
+  | 'position'
+  | 'vae'
+  | 'ssm'
+  | 'head'
+  | 'conditioning'
+
+export interface TraitInsight {
+  traitId: string
+  category: TraitCategory
+  title: string
+  metricBadge: string
+  contrastSummary: string
+  formula: string
+  metrics: Record<string, string | number>
+}
+
+export interface CustomStageDelta {
+  label?: string
+  badge?: string
+  formula?: string
+  summary?: string
+  callout?: string
+}
+
+export interface CustomArchitectureSpec {
+  archKey: string
+  displayName: string
+  family: DomainFamilyId
+  paperOrFamily: string
+  architectureSummary: string
+  distinctiveMechanisms: string[]
+  accentColor?: string
+  stageDeltas?: Record<string, CustomStageDelta>
+  liveExplanationFocus?: string
+  isCustomCurated: boolean
+}
+
+export interface CustomModelBlueprint {
+  slug: string
+  repoIds: string[]
+  archKey: string
+  family: DomainFamilyId
+  displayName: string
+  paperOrFamily: string
+  summary: string
+  mechanisms: string[]
+  traits?: string[]
+  defaultDims?: Record<string, any>
+  diagram2d?: {
+    inputLabel?: string
+    outputLabel?: string
+    leftCallouts?: Array<{ title: string; detail: string }>
+    rightCallouts?: Array<{ title: string; detail: string }>
+    stageOverrides?: Record<string, Record<string, any>>
+    stages?: Array<Record<string, any>>
+  }
+  atlas3d?: {
+    layoutStyle?: 'vertical_spine' | 'hourglass_unet' | 'dual_branch_vlm' | 'flow_trajectory' | 'codec_cascade'
+    stages?: Array<Record<string, any>>
+  }
+  liveExplanation?: {
+    tourTitle?: string
+    focusSummary?: string
+    stageNarrations?: Record<string, any>
+  }
 }

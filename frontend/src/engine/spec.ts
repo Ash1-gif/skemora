@@ -9,15 +9,16 @@ import type {
 import {
   buildSubfamilyEngineIR,
   classifyDomainArchitecture,
-  unwrapCompositeConfig,
-} from './domains/classifier'
-import {
+  collectTraitInsights,
   getCustomModelBlueprint,
   resolveModularArchitecture,
-  type CustomArchitectureSpec,
-  type CustomModelBlueprint,
-} from './models'
-import { collectTraitInsights, type TraitInsight } from './traits'
+  unwrapCompositeConfig,
+} from './structural/configFallback'
+import type {
+  CustomArchitectureSpec,
+  CustomModelBlueprint,
+  TraitInsight,
+} from './specHelpers'
 import {
   DUAL_ENCODER_ARCHITECTURES,
   ENCODER_ONLY_ARCH_RE,

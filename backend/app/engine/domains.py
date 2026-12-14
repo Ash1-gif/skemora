@@ -57,19 +57,28 @@ _COMPOSITE_WRAPPER_TYPES = {
 }
 
 
+_DOMAIN_SIGNATURES = Path(__file__).resolve().parent / "domain_signatures.json"
+_CATALOG_GENERATED = (
+    Path(__file__).resolve().parents[3]
+    / "frontend"
+    / "src"
+    / "catalog"
+    / "index.generated.ts"
+)
+
+
 def load_domain_catalog() -> dict[str, Any]:
-    if _REPO_CATALOG.exists():
-        catalog = json.loads(_REPO_CATALOG.read_text(encoding="utf-8"))
-        sub_dir = _REPO_CATALOG.parent / "subfamilies"
-        subs: list[dict[str, Any]] = list(catalog.get("subfamilies") or [])
-        if sub_dir.exists():
-            for path in sorted(sub_dir.glob("*.json")):
-                loaded = json.loads(path.read_text(encoding="utf-8"))
-                if isinstance(loaded, list):
-                    subs.extend(loaded)
-        catalog["subfamilies"] = subs
-        return catalog
-    return {"version": 1, "families": _FALLBACK_FAMILIES, "subfamilies": []}
+    families = (
+        (json.loads(_REPO_CATALOG.read_text(encoding="utf-8")).get("families") or _FALLBACK_FAMILIES)
+        if _REPO_CATALOG.exists()
+        else _FALLBACK_FAMILIES
+    )
+    subs: list[dict[str, Any]] = []
+    if _DOMAIN_SIGNATURES.exists():
+        loaded = json.loads(_DOMAIN_SIGNATURES.read_text(encoding="utf-8"))
+        if isinstance(loaded, list):
+            subs.extend(loaded)
+    return {"version": 2, "families": families, "subfamilies": subs}
 
 
 CATALOG = load_domain_catalog()
@@ -78,15 +87,20 @@ DOMAIN_FAMILY_MAP: dict[str, dict[str, Any]] = {
 }
 
 _MODULAR_REPO_MAP: dict[str, tuple[str, str]] = {}
-_MODELS_FAM_DIR = _REPO_CATALOG.parent.parent / "models" / "families"
-if _MODELS_FAM_DIR.exists():
-    for _fp in sorted(_MODELS_FAM_DIR.glob("*.json")):
-        _mf = json.loads(_fp.read_text(encoding="utf-8"))
-        for _arch in _mf.get("architectures") or []:
-            _sid = _arch.get("subfamilyId") or ""
-            _ak = _arch.get("archKey") or ""
-            for _r in _arch.get("repos") or []:
-                _MODULAR_REPO_MAP[str(_r).lower()] = (_sid, _ak)
+if _CATALOG_GENERATED.exists():
+    _raw_txt = _CATALOG_GENERATED.read_text(encoding="utf-8")
+    _fams_m = re.search(r"const FAMS:[^=]*=\s*(\[[^\n]+\])", _raw_txt)
+    _subs_m = re.search(r"const SUBS:[^=]*=\s*(\[[^\n]+\])", _raw_txt)
+    _m = re.search(r"const RAW_CATALOG:[^=]*=\s*(\[\[.*?\]\])\n", _raw_txt, re.DOTALL)
+    if _m:
+        _fams = json.loads(_fams_m.group(1)) if _fams_m else []
+        _subs = json.loads(_subs_m.group(1)) if _subs_m else []
+        for _row in json.loads(_m.group(1)):
+            if isinstance(_row, list) and len(_row) >= 4:
+                _repo_id = str(_row[0])
+                _fam_id = str(_fams[_row[2]]) if isinstance(_row[2], int) else str(_row[2])
+                _sub_id = str(_subs[_row[3]]) if isinstance(_row[3], int) else str(_row[3])
+                _MODULAR_REPO_MAP[_repo_id.lower()] = (_sub_id, _fam_id)
 
 
 class QuantizationInfo(BaseModel):

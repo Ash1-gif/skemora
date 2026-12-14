@@ -331,7 +331,7 @@ export default defineModelPack([
       "Qwen/Qwen2.5-1.5B"
     ],
     "displayName": "Qwen2.5-1.5B-Instruct",
-    "extendsSubFamily": "qwen2_gqa",
+    "extendsSubFamily": "text.causal_dense_llm",
     "releaseYear": 2024,
     "paperUrl": "https://arxiv.org/abs/2412.15115",
     "curatedSummary": "Compact 28-layer dense Qwen2.5 causal LLM featuring 12Q:2KV Grouped-Query Attention with QKV additive biases and 8960-wide SwiGLU FFN.",

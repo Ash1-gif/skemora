@@ -1,0 +1,163 @@
+{
+  "modelId": "2Noise/ChatTTS",
+  "source": "single_header",
+  "weightMap": {
+    "encoder.conv1.weight": "model.safetensors",
+    "quantizer.rvq.layers.0.codebook.weight": "model.safetensors",
+    "proj_out.weight": "model.safetensors",
+    "encoder.layers.0.self_attn.q_proj.weight": "model.safetensors",
+    "encoder.layers.0.self_attn.k_proj.weight": "model.safetensors",
+    "encoder.layers.0.self_attn.v_proj.weight": "model.safetensors",
+    "encoder.layers.0.self_attn.o_proj.weight": "model.safetensors",
+    "encoder.layers.0.conv_module.depthwise_conv.weight": "model.safetensors",
+    "encoder.layers.0.feed_forward.gate_proj.weight": "model.safetensors",
+    "encoder.layers.0.feed_forward.up_proj.weight": "model.safetensors",
+    "encoder.layers.0.feed_forward.down_proj.weight": "model.safetensors",
+    "encoder.layers.1.self_attn.q_proj.weight": "model.safetensors",
+    "encoder.layers.1.self_attn.k_proj.weight": "model.safetensors",
+    "encoder.layers.1.self_attn.v_proj.weight": "model.safetensors",
+    "encoder.layers.1.self_attn.o_proj.weight": "model.safetensors",
+    "encoder.layers.1.conv_module.depthwise_conv.weight": "model.safetensors",
+    "encoder.layers.1.feed_forward.gate_proj.weight": "model.safetensors",
+    "encoder.layers.1.feed_forward.up_proj.weight": "model.safetensors",
+    "encoder.layers.1.feed_forward.down_proj.weight": "model.safetensors"
+  },
+  "tensorMeta": {
+    "encoder.conv1.weight": {
+      "shape": [
+        768,
+        80,
+        3
+      ],
+      "dtype": "BF16"
+    },
+    "quantizer.rvq.layers.0.codebook.weight": {
+      "shape": [
+        1024,
+        768
+      ],
+      "dtype": "BF16"
+    },
+    "proj_out.weight": {
+      "shape": [
+        80,
+        768
+      ],
+      "dtype": "BF16"
+    },
+    "encoder.layers.0.self_attn.q_proj.weight": {
+      "shape": [
+        768,
+        768
+      ],
+      "dtype": "BF16"
+    },
+    "encoder.layers.0.self_attn.k_proj.weight": {
+      "shape": [
+        768,
+        768
+      ],
+      "dtype": "BF16"
+    },
+    "encoder.layers.0.self_attn.v_proj.weight": {
+      "shape": [
+        768,
+        768
+      ],
+      "dtype": "BF16"
+    },
+    "encoder.layers.0.self_attn.o_proj.weight": {
+      "shape": [
+        768,
+        768
+      ],
+      "dtype": "BF16"
+    },
+    "encoder.layers.0.conv_module.depthwise_conv.weight": {
+      "shape": [
+        768,
+        1,
+        31
+      ],
+      "dtype": "BF16"
+    },
+    "encoder.layers.0.feed_forward.gate_proj.weight": {
+      "shape": [
+        3072,
+        768
+      ],
+      "dtype": "BF16"
+    },
+    "encoder.layers.0.feed_forward.up_proj.weight": {
+      "shape": [
+        3072,
+        768
+      ],
+      "dtype": "BF16"
+    },
+    "encoder.layers.0.feed_forward.down_proj.weight": {
+      "shape": [
+        768,
+        3072
+      ],
+      "dtype": "BF16"
+    },
+    "encoder.layers.1.self_attn.q_proj.weight": {
+      "shape": [
+        768,
+        768
+      ],
+      "dtype": "BF16"
+    },
+    "encoder.layers.1.self_attn.k_proj.weight": {
+      "shape": [
+        768,
+        768
+      ],
+      "dtype": "BF16"
+    },
+    "encoder.layers.1.self_attn.v_proj.weight": {
+      "shape": [
+        768,
+        768
+      ],
+      "dtype": "BF16"
+    },
+    "encoder.layers.1.self_attn.o_proj.weight": {
+      "shape": [
+        768,
+        768
+      ],
+      "dtype": "BF16"
+    },
+    "encoder.layers.1.conv_module.depthwise_conv.weight": {
+      "shape": [
+        768,
+        1,
+        31
+      ],
+      "dtype": "BF16"
+    },
+    "encoder.layers.1.feed_forward.gate_proj.weight": {
+      "shape": [
+        3072,
+        768
+      ],
+      "dtype": "BF16"
+    },
+    "encoder.layers.1.feed_forward.up_proj.weight": {
+      "shape": [
+        3072,
+        768
+      ],
+      "dtype": "BF16"
+    },
+    "encoder.layers.1.feed_forward.down_proj.weight": {
+      "shape": [
+        768,
+        3072
+      ],
+      "dtype": "BF16"
+    }
+  }
+}

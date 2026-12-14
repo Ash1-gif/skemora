@@ -11,7 +11,7 @@ import type {
 } from '../ir'
 
 const DEFAULT_LAYER_KEY_RE =
-  /^((?:[A-Za-z0-9_]+\.)*?(?:layers|h|block|blocks|encoder\.layer|decoder\.layer|transformer_blocks|down_blocks|up_blocks|stages))\.(\d+)\.(.+)$/
+  /^((?:[A-Za-z0-9_]+\.)*?(?:layers|h|block|blocks|encoder\.layer|decoder\.layer|transformer_blocks|single_transformer_blocks|double_blocks|single_blocks|joint_blocks|down_blocks|up_blocks|mid_blocks|resnets|attentions|transformer_layers|conformer_layers|decoder_blocks|encoder_blocks|stages))\.(\d+)\.(.+)$/
 
 const QUANT_SCALE_KEY_RE =
   /(?:^|\.)(?:weight_scale(?:_inv)?|scale_inv|input_scale|activation_scale|weight_amax|amax|qzeros)$/i
@@ -55,11 +55,17 @@ function inferClusterLabel(relKeys: string[], indices: number[]): string {
       ? 'SSM / Mamba'
       : joined.includes('kv_a_proj_with_mqa')
         ? 'MLA Attention'
-        : joined.includes('q_norm')
-          ? 'Attention + QK-Norm'
-          : joined.includes('self_attn') || joined.includes('q_proj')
-            ? 'Self-Attention'
-            : 'Backbone Block'
+        : joined.includes('img_attn') || joined.includes('txt_attn') || joined.includes('double_blocks')
+          ? 'Dual-Stream MM-DiT'
+          : joined.includes('single_blocks') || joined.includes('single_transformer_blocks')
+            ? 'Single-Stream DiT'
+            : joined.includes('conformer') || joined.includes('depthwise_conv')
+              ? 'Conformer Block'
+              : joined.includes('q_norm')
+                ? 'Attention + QK-Norm'
+                : joined.includes('self_attn') || joined.includes('q_proj')
+                  ? 'Self-Attention'
+                  : 'Backbone Block'
 
   const ffn = joined.includes('shared_expert')
     ? 'Shared+Routed MoE'
@@ -80,6 +86,10 @@ function matchLayerKey(
   key: string,
   customMatchers: RegExp[]
 ): { prefix: string; layerIndex: number; relativeKey: string } | null {
+  // RVQ / VQ codec codebook banks stay global so audio_rvq_codec claims all codebooks cleanly
+  if (/(?:^|\.)(?:quantizer|rvq|vq)\.layers\.\d+\./i.test(key)) {
+    return null
+  }
   for (const re of customMatchers) {
     const m = re.exec(key)
     if (m) {

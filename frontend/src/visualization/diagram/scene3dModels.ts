@@ -1,6 +1,6 @@
 import { studioShader } from './studioLighting'
 import * as THREE from 'three'
-import type { FlowPrediction } from '../../engine/semantic/flowSimulation'
+import type { FlowPrediction } from '../../core/explainer'
 import { ATLAS_COLORS, STUDIO_BG, type AtlasArrow, type AtlasBlock } from './atlas/core'
 
 /* ------------------------------------------------------------------------------------------------

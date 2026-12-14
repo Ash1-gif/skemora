@@ -8,7 +8,7 @@ import {
   tokenizePrompt,
   DEFAULT_FLOW_PROMPT,
   type FlowStage,
-} from '../../../engine/semantic/flowSimulation'
+} from '../../../renderer/legacySpecStoryboard'
 import type { DetailPreset } from '../../../engine/semantic/types'
 import { buildModelAtlas, registerFlowAnimator, resolveFlowAnimator, type AtlasLayout } from '../scene3dModels'
 import { MASK } from './core'

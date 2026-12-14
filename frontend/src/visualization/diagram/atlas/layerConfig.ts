@@ -1,7 +1,7 @@
 import { tableAt, deltaAt, usesRope, isLayerMoe } from '../../../engine/specHelpers'
 import type { NgramTable, DeltaSpec, ArchSpec } from '../../../engine/spec'
 import { type IRTower } from '../../../engine/ir/architectureIR'
-import type { FlowMoeRouting } from '../../../engine/semantic/flowSimulation'
+import type { FlowMoeRouting } from '../../../core/explainer'
 import { MASK, type AtlasOptions } from './core'
 import { applyArchPlugins } from './plugins'
 

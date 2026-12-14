@@ -138,7 +138,7 @@ export function compileModelFromManifest(input: CompileModelInput): CompiledMode
   // Resolve per-variant slot maps and initial human labels
   const rawVariantMaps = layerGroups.map((grp, idx) => {
     const repIdx = grp.layerIndices[0]
-    const repTensors = repIdx !== undefined ? (topology.layerTensorsByIndex[repIdx] ?? []) : []
+    const repTensors = repIdx !== undefined ? (topology.layerTensorsByIndex[repIdx] ?? []) : topology.globalTensors
     return defaultVariantSlotsForCluster(repTensors, subFamily, idx, layerGroups.length)
   })
 
@@ -195,10 +195,10 @@ export function compileModelFromManifest(input: CompileModelInput): CompiledMode
   const mmProjNode = nodes.find(n => n.id === 'mm_projector')
 
   const globalStemRecs = globalPool.filter(t =>
-    /(?:embed_tokens|word_embeddings|wte|wpe|pos_embed|patch_embed|rotary_emb)/i.test(t.key)
+    /(?:embed_tokens|word_embeddings|wte|wpe|pos_embed|patch_embed|rotary_emb|img_in|txt_in|time_in|conv1|conv_in)/i.test(t.key)
   )
   const globalHeadRecs = globalPool.filter(t =>
-    /(?:lm_head|output|classifier|proj_out|(?:^|\.)(?:model\.|decoder\.|encoder\.)?(?:norm|final_layernorm|ln_f)\.(?:weight|bias))/i.test(t.key)
+    /(?:lm_head|output|classifier|proj_out|final_layer|(?:^|\.)(?:model\.|decoder\.|encoder\.)?(?:norm|final_layernorm|ln_f)\.(?:weight|bias))/i.test(t.key)
   )
   const globalVisionRecs = globalPool.filter(t =>
     /(?:vision_tower|vision_model|visual\.|image_encoder|audio_tower|audio_encoder)/i.test(t.key)
@@ -268,10 +268,9 @@ export function compileModelFromManifest(input: CompileModelInput): CompiledMode
       slotTraits: { ...slotsMap },
     })
 
-    if (grp.layerIndices.length === 0) return
-
-    const repLayerIdx = grp.layerIndices[0]
-    const repLayerTensors = topology.layerTensorsByIndex[repLayerIdx] ?? []
+    const hasLayers = grp.layerIndices.length > 0
+    const repLayerIdx = hasLayers ? grp.layerIndices[0] : 0
+    const repLayerTensors = hasLayers ? (topology.layerTensorsByIndex[repLayerIdx] ?? []) : topology.globalTensors
 
     if (!nodeIds.has(vGroupId)) {
       nodes.push({
@@ -279,7 +278,7 @@ export function compileModelFromManifest(input: CompileModelInput): CompiledMode
         parentId: 'backbone',
         role: 'group',
         label: vLabel,
-        sublabel: `${grp.layerIndices.length}x blocks · Variant ${vIdx}`,
+        sublabel: hasLayers ? `${grp.layerIndices.length}x blocks · Variant ${vIdx}` : `Unified Stage · Variant ${vIdx}`,
         minPreset: 1,
         collapsible: true,
         defaultExpanded: vIdx === 0,
@@ -297,11 +296,18 @@ export function compileModelFromManifest(input: CompileModelInput): CompiledMode
         continue
       }
 
-      // Claim across ALL layers belonging to this heterogeneous variant so coverage is exact across depth
-      for (const lIdx of grp.layerIndices) {
-        const lt = topology.layerTensorsByIndex[lIdx] ?? []
-        const mLayer = trait.claimTensors(lt)
-        for (const rec of Object.values(mLayer)) {
+      if (hasLayers) {
+        // Claim across ALL layers belonging to this heterogeneous variant so coverage is exact across depth
+        for (const lIdx of grp.layerIndices) {
+          const lt = topology.layerTensorsByIndex[lIdx] ?? []
+          const mLayer = trait.claimTensors(lt)
+          for (const rec of Object.values(mLayer)) {
+            claimedTensorSet.add(rec.key)
+          }
+        }
+      } else {
+        const mGlobal = trait.claimTensors(topology.globalTensors)
+        for (const rec of Object.values(mGlobal)) {
           claimedTensorSet.add(rec.key)
         }
       }
@@ -315,7 +321,7 @@ export function compileModelFromManifest(input: CompileModelInput): CompiledMode
         manifest,
         topology,
         variantId: vIdx,
-        layerIndices: grp.layerIndices,
+        layerIndices: hasLayers ? grp.layerIndices : [0],
         slotOptions: rawVariantMaps[vIdx]?.options[slotId],
       }
 
@@ -324,6 +330,14 @@ export function compileModelFromManifest(input: CompileModelInput): CompiledMode
         metricAccumulator.headDim = ex.dModel
       } else if (typeof ex.dModel === 'number' && !metricAccumulator.dModel) {
         metricAccumulator.dModel = ex.dModel
+      } else if (
+        !metricAccumulator.dModel &&
+        (trait.id === 'dit_block' || trait.category === 'attention' || trait.category === 'audio_signal') &&
+        typeof ex.channelsIn === 'number' &&
+        ex.channelsIn >= 64 &&
+        ex.channelsIn <= 16384
+      ) {
+        metricAccumulator.dModel = ex.channelsIn
       }
       if (typeof ex.headDim === 'number' && !metricAccumulator.headDim) {
         metricAccumulator.headDim = ex.headDim

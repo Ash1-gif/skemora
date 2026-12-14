@@ -4,8 +4,7 @@
  * and collapses contiguous AND interleaved repeating numbered blocks by structural signature hash.
  */
 import type { MetadataCoverage, TensorInfo, TensorRef } from '../../graph/types'
-import { buildSubfamilyEngineIR, classifyDomainArchitecture } from '../domains/classifier'
-import { resolveModularArchitecture } from '../models'
+import { buildSubfamilyEngineIR, classifyDomainArchitecture, resolveModularArchitecture } from './configFallback'
 import {
   applyCustomBlueprintToSpec,
   type ArchSpec,

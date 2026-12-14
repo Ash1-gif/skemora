@@ -1,3 +1,7 @@
+import type { StepVisualKind } from '../../core/explainer/flowTypes'
+
+export type { StepVisualKind }
+
 export type DomainFamilyId =
   | 'text'
   | 'vision'
@@ -200,34 +204,6 @@ export type ComponentKind =
   | 'spatial_3d'
   | 'scientific_field'
   | 'task_head'
-
-export type StepVisualKind =
-  | 'tokens'
-  | 'embed'
-  | 'patchify'
-  | 'norm'
-  | 'qkv'
-  | 'rope'
-  | 'softmax'
-  | 'swiglu'
-  | 'moe'
-  | 'merger'
-  | 'residual'
-  | 'logits'
-  | 'vae_reparam'
-  | 'vae_spatial'
-  | 'unet_skip'
-  | 'denoising_loop'
-  | 'adaln_mod'
-  | 'conv_scan'
-  | 'ssm_scan'
-  | 'waveform_spec'
-  | 'rvq_codebook'
-  | 'graph_mp'
-  | 'tree_ensemble'
-  | 'world_rollout'
-  | 'spatial_3d'
-  | 'layer_stack'
 
 export interface SubStepTemplate {
   id: string

@@ -1153,7 +1153,7 @@ describe('TypeScript engine validation', () => {
     const { buildSemanticTree } = await import('./engine/semantic/tree')
     const { computeDiagramLayout } = await import('./engine/semantic/layout')
     const { renderSemanticDiagram } = await import('./engine/semantic/render')
-    const { buildFlowTimeline } = await import('./engine/semantic/flowSimulation')
+    const { buildFlowTimeline } = await import('./renderer/legacySpecStoryboard')
     const { buildModelAtlas } = await import('./visualization/diagram/atlas/buildAtlas')
 
     const t5 = parseConfig({
@@ -1204,7 +1204,7 @@ describe('TypeScript engine validation', () => {
     expect(timeline.some(s => s.id === 'enc_attention')).toBe(true)
     expect(timeline.some(s => s.id === 'cross_attention')).toBe(true)
 
-    const { narrateStage } = await import('./visualization/diagram/scene3dNarration')
+    const { narrateStage } = await import('./renderer/legacySpecStoryboard')
     const atlas = buildModelAtlas(t5, {
       preset: 2,
       selectedLayer: 0,
@@ -1282,7 +1282,7 @@ describe('TypeScript engine validation', () => {
     const flSecIds = flAtlas.sections.map(s => s.id)
     expect(new Set(flSecIds).size).toBe(flSecIds.length)
 
-    const { getWalkthroughSteps } = await import('./engine/semantic/walkthroughSteps')
+    const { getWalkthroughSteps } = await import('./renderer/legacySpecStoryboard')
     const { buildStructuralArchSpec } = await import('./engine/structural/structuralGraph')
 
     const chronos2 = parseConfig({

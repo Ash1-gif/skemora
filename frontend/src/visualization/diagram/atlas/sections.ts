@@ -1,5 +1,5 @@
 import type { ArchSpec } from '../../../engine/spec'
-import type { FlowPrediction, VisionPatchGrid } from '../../../engine/semantic/flowSimulation'
+import type { FlowPrediction, VisionPatchGrid } from '../../../core/explainer'
 import { ACT_COLOR, AGG_COLOR, GAP_X, GAP_Y, WEIGHT_COLOR, featLen, fmtNum, sectionHeader, seqLen, type AtlasBlock, type ColumnState } from './core'
 
 /* ------------------------------------------------------------------------------------------------

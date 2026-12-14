@@ -13,7 +13,7 @@ import type {
 } from './types'
 import { fmtCount } from '../render/svg'
 import { computeStructuralDiagramLayout } from '../structural/structuralSemantic'
-import { computeComposableDiagramLayout } from '../domains/composableRenderer'
+import { computeComposableDiagramLayout } from '../../renderer/subfamilyLayout'
 
 const TCX = 470
 const OUTER_W = 640

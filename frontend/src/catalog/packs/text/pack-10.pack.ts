@@ -3,11 +3,10 @@ import { defineModelPack } from '../../types'
 export default defineModelPack([
   {
     "repoIds": [
-      "deepseek-ai/DeepSeek-R1",
-      "deepseek-ai/DeepSeek-V3"
+      "deepseek-ai/DeepSeek-R1"
     ],
-    "displayName": "DeepSeek-V3",
-    "extendsSubFamily": "deepseek_v3_mla_moe",
+    "displayName": "DeepSeek-R1",
+    "extendsSubFamily": "text.causal_mla",
     "releaseYear": 2024,
     "paperUrl": "https://arxiv.org/abs/2412.19437",
     "curatedSummary": "671B-total / 37B-active FP8 MoE architecture pairing Multi-Head Latent Attention (MLA), 3 dense warmup layers + 58 fine-grained MoE layers (256 routed + 1 shared), and Multi-Token Prediction (MTP).",
@@ -233,11 +232,10 @@ export default defineModelPack([
   },
   {
     "repoIds": [
-      "deepseek-ai/DeepSeek-V3",
-      "deepseek-ai/DeepSeek-R1"
+      "deepseek-ai/DeepSeek-V3"
     ],
     "displayName": "DeepSeek-V3",
-    "extendsSubFamily": "deepseek_v3_mla_moe",
+    "extendsSubFamily": "text.causal_mla",
     "releaseYear": 2024,
     "paperUrl": "https://arxiv.org/abs/2412.19437",
     "curatedSummary": "671B-total / 37B-active FP8 MoE architecture pairing Multi-Head Latent Attention (MLA), 3 dense warmup layers + 58 fine-grained MoE layers (256 routed + 1 shared), and Multi-Token Prediction (MTP).",

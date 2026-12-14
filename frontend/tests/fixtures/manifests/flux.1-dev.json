@@ -1,0 +1,172 @@
+{
+  "modelId": "black-forest-labs/FLUX.1-dev",
+  "source": "multi_component_index",
+  "weightMap": {
+    "transformer.img_in.weight": "transformer/diffusion_pytorch_model.safetensors",
+    "transformer.txt_in.weight": "transformer/diffusion_pytorch_model.safetensors",
+    "transformer.time_in.in_layer.weight": "transformer/diffusion_pytorch_model.safetensors",
+    "transformer.final_layer.linear.weight": "transformer/diffusion_pytorch_model.safetensors",
+    "vae.encoder.conv_in.weight": "vae/diffusion_pytorch_model.safetensors",
+    "vae.decoder.conv_out.weight": "vae/diffusion_pytorch_model.safetensors",
+    "transformer.transformer_blocks.0.norm1.linear.weight": "transformer/diffusion_pytorch_model.safetensors",
+    "transformer.transformer_blocks.0.attn.to_q.weight": "transformer/diffusion_pytorch_model.safetensors",
+    "transformer.transformer_blocks.0.attn.to_k.weight": "transformer/diffusion_pytorch_model.safetensors",
+    "transformer.transformer_blocks.0.attn.to_v.weight": "transformer/diffusion_pytorch_model.safetensors",
+    "transformer.transformer_blocks.0.ff.net.0.proj.weight": "transformer/diffusion_pytorch_model.safetensors",
+    "transformer.transformer_blocks.0.ff.net.2.weight": "transformer/diffusion_pytorch_model.safetensors",
+    "transformer.single_transformer_blocks.0.proj_mlp.weight": "transformer/diffusion_pytorch_model.safetensors",
+    "transformer.transformer_blocks.1.norm1.linear.weight": "transformer/diffusion_pytorch_model.safetensors",
+    "transformer.transformer_blocks.1.attn.to_q.weight": "transformer/diffusion_pytorch_model.safetensors",
+    "transformer.transformer_blocks.1.attn.to_k.weight": "transformer/diffusion_pytorch_model.safetensors",
+    "transformer.transformer_blocks.1.attn.to_v.weight": "transformer/diffusion_pytorch_model.safetensors",
+    "transformer.transformer_blocks.1.ff.net.0.proj.weight": "transformer/diffusion_pytorch_model.safetensors",
+    "transformer.transformer_blocks.1.ff.net.2.weight": "transformer/diffusion_pytorch_model.safetensors",
+    "transformer.single_transformer_blocks.1.proj_mlp.weight": "transformer/diffusion_pytorch_model.safetensors"
+  },
+  "tensorMeta": {
+    "transformer.img_in.weight": {
+      "shape": [
+        3072,
+        64
+      ],
+      "dtype": "BF16"
+    },
+    "transformer.txt_in.weight": {
+      "shape": [
+        3072,
+        4096
+      ],
+      "dtype": "BF16"
+    },
+    "transformer.time_in.in_layer.weight": {
+      "shape": [
+        3072,
+        256
+      ],
+      "dtype": "BF16"
+    },
+    "transformer.final_layer.linear.weight": {
+      "shape": [
+        64,
+        3072
+      ],
+      "dtype": "BF16"
+    },
+    "vae.encoder.conv_in.weight": {
+      "shape": [
+        128,
+        3,
+        3,
+        3
+      ],
+      "dtype": "BF16"
+    },
+    "vae.decoder.conv_out.weight": {
+      "shape": [
+        3,
+        128,
+        3,
+        3
+      ],
+      "dtype": "BF16"
+    },
+    "transformer.transformer_blocks.0.norm1.linear.weight": {
+      "shape": [
+        18432,
+        3072
+      ],
+      "dtype": "BF16"
+    },
+    "transformer.transformer_blocks.0.attn.to_q.weight": {
+      "shape": [
+        3072,
+        3072
+      ],
+      "dtype": "BF16"
+    },
+    "transformer.transformer_blocks.0.attn.to_k.weight": {
+      "shape": [
+        3072,
+        3072
+      ],
+      "dtype": "BF16"
+    },
+    "transformer.transformer_blocks.0.attn.to_v.weight": {
+      "shape": [
+        3072,
+        3072
+      ],
+      "dtype": "BF16"
+    },
+    "transformer.transformer_blocks.0.ff.net.0.proj.weight": {
+      "shape": [
+        12288,
+        3072
+      ],
+      "dtype": "BF16"
+    },
+    "transformer.transformer_blocks.0.ff.net.2.weight": {
+      "shape": [
+        3072,
+        12288
+      ],
+      "dtype": "BF16"
+    },
+    "transformer.single_transformer_blocks.0.proj_mlp.weight": {
+      "shape": [
+        12288,
+        3072
+      ],
+      "dtype": "BF16"
+    },
+    "transformer.transformer_blocks.1.norm1.linear.weight": {
+      "shape": [
+        18432,
+        3072
+      ],
+      "dtype": "BF16"
+    },
+    "transformer.transformer_blocks.1.attn.to_q.weight": {
+      "shape": [
+        3072,
+        3072
+      ],
+      "dtype": "BF16"
+    },
+    "transformer.transformer_blocks.1.attn.to_k.weight": {
+      "shape": [
+        3072,
+        3072
+      ],
+      "dtype": "BF16"
+    },
+    "transformer.transformer_blocks.1.attn.to_v.weight": {
+      "shape": [
+        3072,
+        3072
+      ],
+      "dtype": "BF16"
+    },
+    "transformer.transformer_blocks.1.ff.net.0.proj.weight": {
+      "shape": [
+        12288,
+        3072
+      ],
+      "dtype": "BF16"
+    },
+    "transformer.transformer_blocks.1.ff.net.2.weight": {
+      "shape": [
+        3072,
+        12288
+      ],
+      "dtype": "BF16"
+    },
+    "transformer.single_transformer_blocks.1.proj_mlp.weight": {
+      "shape": [
+        12288,
+        3072
+      ],
+      "dtype": "BF16"
+    }
+  }
+}

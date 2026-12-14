@@ -203,7 +203,7 @@ export const FFN_TRAITS: AtomicTrait[] = [
     mode: 'geglu',
     importanceWeight: 2,
     formulaLatex: 'W_down @ (GELU(W_gate @ x) * (W_up @ x))',
-    tensorPatterns: { requiredPatterns: ['(?:Wi|up_gate_proj|gate_proj)', '(?:Wo|down_proj)'], optionalPatterns: ['up_proj'], forbiddenPatterns: ['experts\\.\\d+'] },
+    tensorPatterns: { requiredPatterns: ['(?:Wi|up_gate_proj|gate_proj|ff\\.net\\.0|proj_mlp)', '(?:Wo|down_proj|ff\\.net\\.2|proj_mlp)'], optionalPatterns: ['up_proj', 'ff\\.net'], forbiddenPatterns: ['experts\\.\\d+'] },
   }),
   makeFfnTrait({
     id: 'ffn.moe_sparse',

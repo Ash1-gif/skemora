@@ -12,7 +12,7 @@ import {
   resolveMaskMode,
   visibleTensorNodes,
 } from '../semantic/tensorScene'
-import { getWalkthroughSteps } from '../semantic/walkthroughSteps'
+import { getWalkthroughSteps } from '../../renderer/legacySpecStoryboard'
 import type { WorkspaceState } from '../semantic/types'
 import TensorVolume from '../../visualization/inference/TensorVolume'
 import InferenceWalkthrough from '../../visualization/inference/InferenceWalkthrough'

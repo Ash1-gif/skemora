@@ -119,11 +119,10 @@ export default defineModelPack([
   },
   {
     "repoIds": [
-      "Qwen/Qwen3-30B-A3B-Instruct-2507",
-      "Qwen/Qwen3-30B-A3B"
+      "Qwen/Qwen3-30B-A3B-Instruct-2507"
     ],
-    "displayName": "Qwen3-30B-A3B",
-    "extendsSubFamily": "qwen3_moe_qk_norm",
+    "displayName": "Qwen3-30B-A3B-Instruct-2507",
+    "extendsSubFamily": "text.causal_moe",
     "releaseYear": 2025,
     "paperUrl": "https://arxiv.org/abs/2505.09388",
     "curatedSummary": "48-layer sparse MoE LLM (30.5B total / 3.3B active per token) combining QK-Norm stabilized GQA with 128 fine-grained routed experts (Top-8 active) and zero shared expert.",
@@ -188,11 +187,10 @@ export default defineModelPack([
   },
   {
     "repoIds": [
-      "Qwen/Qwen3-30B-A3B",
-      "Qwen/Qwen3-30B-A3B-Instruct-2507"
+      "Qwen/Qwen3-30B-A3B"
     ],
     "displayName": "Qwen3-30B-A3B",
-    "extendsSubFamily": "qwen3_moe_qk_norm",
+    "extendsSubFamily": "text.causal_moe",
     "releaseYear": 2025,
     "paperUrl": "https://arxiv.org/abs/2505.09388",
     "curatedSummary": "48-layer sparse MoE LLM (30.5B total / 3.3B active per token) combining QK-Norm stabilized GQA with 128 fine-grained routed experts (Top-8 active) and zero shared expert.",

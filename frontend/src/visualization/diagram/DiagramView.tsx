@@ -25,12 +25,12 @@ import { renderSemanticDiagram } from '../../engine/semantic/render'
 import { type DiagramCamera } from '../../engine/semantic/tensorScene'
 import {
   DEFAULT_FLOW_PROMPT,
-  buildFlowTimeline,
   buildVisionPatches,
   findFlowStageIndexForNode,
   tokenizeEffectivePrompt,
   type ImagePreset,
-} from '../../engine/semantic/flowSimulation'
+} from '../../core/explainer'
+import { buildFlowTimeline } from '../../renderer/legacySpecStoryboard'
 import type {
   WorkspaceState,
   DetailPreset,
@@ -1102,7 +1102,7 @@ export default function DiagramView({ model }: { model: string }) {
           <h2>{unsupportedState ? 'Model Outside Catalog Scope' : 'Architecture Unavailable'}</h2>
           <p>{err}</p>
           {unsupportedState ? (
-            <div style={{ textAlign: 'left', margin: '10px auto', maxWidth: 520, fontSize: 12, color: '#475569', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 8, padding: 12 }}>
+            <div style={{ textAlign: 'left', margin: '10px auto', maxWidth: 520, fontSize: 12, color: 'var(--text-muted, #475569)', background: 'var(--bg-surface-subtle, #f1f5f9)', border: '1px solid var(--border-strong, #cbd5e1)', borderRadius: 6, padding: 12 }}>
               <div><strong>Tensors:</strong> {unsupportedState.tensorSummary.totalTensors} · <strong>Layers detected:</strong> {unsupportedState.detectedLayerCount}</div>
               {unsupportedState.closestFamilyId && (
                 <div><strong>Closest family suggestion:</strong> <code>{unsupportedState.closestFamilyId}</code></div>

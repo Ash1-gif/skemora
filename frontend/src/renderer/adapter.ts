@@ -20,14 +20,12 @@ import type {
   SubfamilyEngineIR,
   TopologyStageOpKind,
 } from '../engine/domains/types'
-import type { TraitCategory, TraitInsight } from '../engine/traits/types'
+import type { TraitCategory, TraitInsight } from '../engine/specHelpers'
 import { computeDiagramLayout } from '../engine/semantic/layout'
 import { renderSemanticDiagram } from '../engine/semantic/render'
 import { buildSemanticTree } from '../engine/semantic/tree'
 import type { DiagramLayout, SemanticNode, WorkspaceState } from '../engine/semantic/types'
-import type { FlowStage } from '../engine/semantic/flowSimulation'
-import type { WalkthroughStep } from '../engine/semantic/walkthroughSteps'
-import type { StageNarration } from '../visualization/diagram/scene3dNarration'
+import type { FlowStage, StageNarration, WalkthroughStep } from '../core/explainer'
 import type { TensorInfo, TensorRef } from '../graph/types'
 import {
   storyboardToFlowStages,

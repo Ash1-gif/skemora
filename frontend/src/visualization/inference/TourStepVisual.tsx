@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { FlowStage } from '../../engine/semantic/flowSimulation'
-import type { StepVisualKind } from '../../engine/domains/types'
+import type { FlowStage, StepVisualKind } from '../../core/explainer'
 import {
   AdaLnModVisual,
   ConvScanVisual,

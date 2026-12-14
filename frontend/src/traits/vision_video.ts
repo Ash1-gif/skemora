@@ -83,8 +83,8 @@ export const VISION_VIDEO_TRAITS: AtomicTrait[] = [
     role: 'attention',
     importanceWeight: 3,
     tensorPatterns: {
-      requiredPatterns: ['(?:transformer_blocks|single_transformer_blocks|joint_blocks).*weight'],
-      optionalPatterns: ['(?:adaln|scale_shift_table|norm1\\.linear|context_embedder).*weight'],
+      requiredPatterns: ['(?:transformer_blocks|single_transformer_blocks|double_blocks|single_blocks|joint_blocks).*weight'],
+      optionalPatterns: ['(?:adaln|scale_shift_table|norm1\\.linear|context_embedder|img_in|txt_in|time_in|guidance_in|vector_in|final_layer).*'],
     },
     formulaLatex: 'h = h + \\alpha_1 \\text{Attn}(\\gamma_1 h + \\beta_1),\\; h = h + \\alpha_2 \\text{FFN}(\\gamma_2 h + \\beta_2)',
     stageKind: 'dit_diffusion',
@@ -107,7 +107,7 @@ export const VISION_VIDEO_TRAITS: AtomicTrait[] = [
     importanceWeight: 3,
     tensorPatterns: {
       requiredPatterns: ['(?:vae\\.|quant_conv|post_quant_conv|encoder\\.conv_in|decoder\\.conv_out).*weight'],
-      optionalPatterns: ['(?:decoder\\.up_blocks|encoder\\.down_blocks).*weight'],
+      optionalPatterns: ['(?:vae\\.encoder|vae\\.decoder|decoder\\.up_blocks|encoder\\.down_blocks).*'],
     },
     formulaLatex: 'z \\sim \\mathcal{N}(\\mu_{\\phi}(x), \\sigma_{\\phi}^2(x)),\\; \\hat{x} = D_{\\theta}(z)',
     stageKind: 'vae_codec',
@@ -152,8 +152,8 @@ export const VISION_VIDEO_TRAITS: AtomicTrait[] = [
     role: 'head',
     importanceWeight: 3,
     tensorPatterns: {
-      requiredPatterns: ['(?:proj_out|final_layer\\.linear|norm_out\\.linear).*weight'],
-      optionalPatterns: ['(?:time_proj|timestep_embedder).*weight'],
+      requiredPatterns: ['(?:proj_out|final_layer\\.linear|final_layer\\.|norm_out\\.linear).*weight'],
+      optionalPatterns: ['(?:time_proj|timestep_embedder|final_layer\\.adaLN).*weight'],
     },
     formulaLatex: 'v_{\\theta}(x_t, t) \\approx x_1 - x_0,\\; x_{t+\\Delta t} = x_t + \\Delta t\\, v_{\\theta}(x_t, t)',
     stageKind: 'flow_matching',

@@ -5,7 +5,7 @@ import { buildArchitectureIR, type IRTower } from '../ir/architectureIR'
 import type { ModelComponent, TensorInfo, TensorRef } from '../../graph/types'
 import { annotate } from '../../graph/mapping'
 import { buildStructuralSemanticTree } from '../structural/structuralSemantic'
-import { buildComposableSemanticTree } from '../domains/composableRenderer'
+import { buildComposableSemanticTree } from '../../renderer/subfamilyLayout'
 import { indexTensors, type TensorIndex } from '../../graph/tensors'
 import type { SemanticNode } from './types'
 

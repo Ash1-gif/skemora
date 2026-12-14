@@ -1,16 +1,17 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { getWalkthroughSteps, type WalkthroughStep } from '../../engine/semantic/walkthroughSteps'
+import { buildFlowTimeline, getWalkthroughSteps, narrateStage } from '../../renderer/legacySpecStoryboard'
 import type { DetailPreset, DiagramLayout, SemanticNode } from '../../engine/semantic/types'
 import type { ArchSpec } from '../../engine/spec'
 import {
   DEFAULT_FLOW_PROMPT,
-  buildFlowTimeline,
   buildVisionPatches,
   findFlowStageIndexForNode,
   tokenizeEffectivePrompt,
   type FlowStage,
   type ImagePreset,
-} from '../../engine/semantic/flowSimulation'
+  type StageNarration,
+  type WalkthroughStep,
+} from '../../core/explainer'
 import type { ModelGraphIR, StoryboardIR } from '../../core/ir'
 import {
   storyboardToFlowStages,
@@ -23,7 +24,6 @@ import { CloseIcon, PauseIcon, PlayIcon, ResetIcon, StepBackIcon, StepForwardIco
 import CustomModelRequestModal from '../diagram/CustomModelRequestModal'
 import { FamilyRepresentation } from '../diagram/FamilyRepresentation'
 import { SubfamilyRepresentation } from '../diagram/SubfamilyRepresentation'
-import { narrateStage, type StageNarration } from '../diagram/scene3dNarration'
 import TourStepVisual from './TourStepVisual'
 import './inference.css'
 

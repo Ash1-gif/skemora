@@ -13,7 +13,7 @@
  * See README.md in this folder for a worked example.
  */
 import type { ArchSpec } from '../../../engine/spec'
-import type { FlowPrediction, VisionPatchGrid } from '../../../engine/semantic/flowSimulation'
+import type { FlowPrediction, VisionPatchGrid } from '../../../core/explainer'
 import type { AtlasBlock, ColumnState } from './core'
 import type { LayerCfg } from './layerConfig'
 import type { FfnResult, LayerCtx, MixerResult } from './parts/context'

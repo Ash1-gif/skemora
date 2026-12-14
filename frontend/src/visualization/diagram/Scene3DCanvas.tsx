@@ -12,7 +12,8 @@ import {
   type FlowStage,
   type FlowToken,
   type VisionPatchGrid,
-} from '../../engine/semantic/flowSimulation'
+} from '../../core/explainer'
+import { narrateStage } from '../../renderer/legacySpecStoryboard'
 import {
   ATLAS_COLORS,
   ResourceRegistry,
@@ -38,7 +39,6 @@ import {
   type AtlasStream,
   type AtlasText,
 } from './scene3dModels'
-import { narrateStage } from './scene3dNarration'
 
 export type { FlowStage, FlowToken, VisionPatchGrid }
 

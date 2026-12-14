@@ -64,7 +64,7 @@ export default defineModelPack([
       "HuggingFaceTB/SmolLM2-1.7B"
     ],
     "displayName": "SmolLM2-1.7B",
-    "extendsSubFamily": "llama_smollm_gqa",
+    "extendsSubFamily": "text.causal_dense_llm",
     "releaseYear": 2024,
     "paperUrl": "https://arxiv.org/abs/2502.02737",
     "curatedSummary": "24-layer on-device Transformer trained on 11T tokens using bias-free 32-head MHA/GQA attention, RMSNorm, RoPE (theta=130k), and SwiGLU MLP.",

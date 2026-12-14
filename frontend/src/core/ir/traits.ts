@@ -1,36 +1,38 @@
 /**
- * Phase 1 Core IR: Layer 0 Atomic Trait Contracts (`src/core/ir/traits.ts`).
- * Pure interfaces for reusable architectural mechanisms (no React/SVG/Three.js coupling).
+ * Core IR: Layer 0 Atomic Trait Contracts (`src/core/ir/traits.ts`).
+ * Self-claiming SafeTensors tensor signatures + tensor-derived math + 3-preset subgraphs.
  */
-import type {
-  GraphEdge,
-  GraphNode,
-  NormalizedConfig,
-  ValidationResult,
-} from './graph'
+import type { GraphEdge, GraphNode, ValidationResult } from './graph'
 import { isNonEmptyString } from './graph'
+import type { SafeTensorsManifest } from './manifest'
 import type { ExplanationBeat } from './storyboard'
 import { isImportanceWeight } from './storyboard'
+import type { TensorRecord, TensorTopology } from './topology'
 
 export type TraitCategory =
   | 'attention'
-  | 'mixer'
+  | 'ssm_hybrid'
   | 'ffn'
   | 'norm'
   | 'position'
-  | 'routing'
-  | 'head'
-  | 'embedding'
-  | 'vision'
-  | 'conditioning'
-  | 'vae'
-  | 'ssm'
+  | 'heads'
+  | 'multimodal'
+
+export interface TensorPatternSpec {
+  requiredPatterns: string[]
+  optionalPatterns?: string[]
+  forbiddenPatterns?: string[]
+}
 
 export interface TraitContext {
   slotId: string
   prefix: string
-  config: NormalizedConfig
-  verifiedShapes?: Record<string, number[]>
+  matchedTensors: Record<string, TensorRecord>
+  allLayerTensors: TensorRecord[]
+  manifest: SafeTensorsManifest
+  topology: TensorTopology
+  variantId?: number
+  layerIndices?: number[]
   slotOptions?: Record<string, unknown>
 }
 
@@ -39,33 +41,31 @@ export interface SubgraphFragment {
   edges: GraphEdge[]
   entryNodeId?: string
   exitNodeId?: string
+  claimedKeys?: string[]
 }
 
-export type TraitInsights = Record<string, string | number>
+export type TraitInsights = Record<string, string | number | boolean | null>
 
 export interface AtomicTrait {
   id: string
   category: TraitCategory
   displayName: string
   importanceWeight: 1 | 2 | 3
+  tensorPatterns: TensorPatternSpec
+  claimTensors(tensors: TensorRecord[]): Record<string, TensorRecord>
   buildSubgraph(ctx: TraitContext): SubgraphFragment
-  computeInsights(ctx: TraitContext): TraitInsights
+  extractMetrics(ctx: TraitContext): TraitInsights
   buildExplanationBeats(ctx: TraitContext): ExplanationBeat[]
 }
 
 const VALID_CATEGORIES: ReadonlySet<TraitCategory> = new Set([
   'attention',
-  'mixer',
+  'ssm_hybrid',
   'ffn',
   'norm',
   'position',
-  'routing',
-  'head',
-  'embedding',
-  'vision',
-  'conditioning',
-  'vae',
-  'ssm',
+  'heads',
+  'multimodal',
 ])
 
 export function validateAtomicTrait(raw: unknown): ValidationResult<AtomicTrait> {
@@ -78,8 +78,10 @@ export function validateAtomicTrait(raw: unknown): ValidationResult<AtomicTrait>
   if (!VALID_CATEGORIES.has(t.category as TraitCategory)) errors.push(`trait.category '${String(t.category)}' is invalid`)
   if (!isNonEmptyString(t.displayName)) errors.push('trait.displayName must be a non-empty string')
   if (!isImportanceWeight(t.importanceWeight)) errors.push('trait.importanceWeight must be 1, 2, or 3')
+  if (!t.tensorPatterns || typeof t.tensorPatterns !== 'object') errors.push('trait.tensorPatterns must be an object')
+  if (typeof t.claimTensors !== 'function') errors.push('trait.claimTensors must be a function')
   if (typeof t.buildSubgraph !== 'function') errors.push('trait.buildSubgraph must be a function')
-  if (typeof t.computeInsights !== 'function') errors.push('trait.computeInsights must be a function')
+  if (typeof t.extractMetrics !== 'function') errors.push('trait.extractMetrics must be a function')
   if (typeof t.buildExplanationBeats !== 'function') errors.push('trait.buildExplanationBeats must be a function')
   return errors.length === 0 ? { ok: true, value: raw as AtomicTrait, errors: [] } : { ok: false, errors }
 }

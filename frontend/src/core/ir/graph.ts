@@ -1,7 +1,8 @@
 /**
- * Phase 1 Core IR: Graph & Model Intermediate Representation (`src/core/ir/graph.ts`).
- * Pure TypeScript domain contracts with zero UI, React, Three.js, or SVG imports.
+ * Core IR: Graph & Model Intermediate Representation (`src/core/ir/graph.ts`).
+ * Driven strictly by SafeTensors manifests & topologies with zero `config.json` or UI imports.
  */
+import type { SafeTensorsManifestSource } from './manifest'
 
 export type DetailPreset = 1 | 2 | 3
 
@@ -23,43 +24,31 @@ export type CurationLevel = 'curated' | 'subfamily' | 'family'
 
 export type EdgeKind = 'data' | 'residual' | 'control' | 'routing'
 
-export interface NormalizedConfig {
-  modelType: string
-  architectures: string[]
-  dModel: number
-  numLayers: number
-  numHeads?: number
-  numKvHeads?: number
-  headDim?: number
-  intermediateSize?: number
-  vocabSize?: number | null
-  contextLength?: number | null
-  normType?: string
-  normMode?: 'pre' | 'post' | 'sandwich' | 'parallel' | 'none'
-  positional?: string
-  activation?: string
-  isMoe?: boolean
-  numExperts?: number
-  activeExperts?: number
-  sharedExperts?: number
-  slidingWindow?: number | null
-  mla?: {
-    qLoraRank?: number | null
-    kvLoraRank: number
-    qkNopeHeadDim: number
-    qkRopeHeadDim: number
-    vHeadDim: number
-  } | null
-  raw?: Record<string, unknown>
+export interface ClaimedTensorRef {
+  name: string
+  shape?: number[]
+  dtype?: string
+  shard?: string
+  numel?: number | null
 }
 
 export interface ComputedModelMetrics {
   totalParams: number | null
   activeParams: number | null
-  embedParams?: number | null
-  kvCacheBytesPerToken?: number | null
+  totalSizeBytes?: number | null
+  dModel?: number | null
+  numLayers: number
+  numHeads?: number | null
+  numKvHeads?: number | null
+  headDim?: number | null
+  intermediateSize?: number | null
+  vocabSize?: number | null
   ffnExpansionRatio?: number | null
   gqaGroupRatio?: number | null
+  kvCacheBytesPerToken?: number | null
+  routedExperts?: number | null
+  sharedExperts?: number | null
+  isQuantizedFp8?: boolean
   extra?: Record<string, string | number>
 }
 
@@ -76,6 +65,7 @@ export interface GraphNode {
   tensorOut?: string
   formulaLatex?: string
   safeTensorPatterns?: string[]
+  claimedTensors?: ClaimedTensorRef[]
   badges?: string[]
   metadata?: Record<string, unknown>
 }
@@ -93,10 +83,9 @@ export interface LayerBlockVariant {
   id: string
   label: string
   summary?: string
-  attentionTraitId?: string
-  ffnTraitId?: string
-  normTraitId?: string
-  positionTraitId?: string
+  layerIndices: number[]
+  fingerprint?: string
+  slotTraits: Record<string, string>
   slotOverrides?: Record<string, string | { traitId: string; options?: Record<string, unknown> }>
   metadata?: Record<string, unknown>
 }
@@ -107,26 +96,32 @@ export interface ModelGraphIR {
   familyId: string
   subFamilyId: string
   curationLevel: CurationLevel
-  config: NormalizedConfig
+  manifestSource: SafeTensorsManifestSource
   metrics: ComputedModelMetrics
   variants: LayerBlockVariant[]
   layerMap: number[]
   nodes: GraphNode[]
   edges: GraphEdge[]
+  claimedTensors: string[]
+  unmappedTensors: string[]
+  tensorCoveragePct: number
   warnings: string[]
 }
 
 export interface UnsupportedModelState {
-  modelId: string
-  status: 'unsupported_out_of_catalog'
+  modelId?: string
+  status: 'unsupported'
   reason: string
-  rawConfigSummary: Record<string, string | number | boolean | null>
-  safeTensorsSummary?: {
-    tensorCount: number
-    totalParams: number | null
+  tensorSummary: {
+    totalTensors: number
+    totalSizeBytes?: number | null
+    hasShapes: boolean
     topPrefixes: string[]
-  } | null
-  closestFamilySuggestions: Array<{
+  }
+  detectedLayerCount: number
+  sampleKeys: string[]
+  closestFamilyId?: string
+  closestFamilySuggestions?: Array<{
     familyId: string
     subFamilyId?: string
     confidence: number
@@ -205,12 +200,19 @@ export function validateModelGraphIR(raw: unknown): ValidationResult<ModelGraphI
   if (!VALID_CURATION.has(g.curationLevel as CurationLevel)) {
     errors.push(`curationLevel '${String(g.curationLevel)}' must be curated | subfamily | family`)
   }
-  if (!g.config || typeof g.config !== 'object') errors.push('config must be an object')
+  if (g.manifestSource !== 'index_json' && g.manifestSource !== 'single_header') {
+    errors.push(`manifestSource '${String(g.manifestSource)}' must be index_json | single_header`)
+  }
   if (!g.metrics || typeof g.metrics !== 'object') errors.push('metrics must be an object')
   if (!Array.isArray(g.variants)) errors.push('variants must be an array')
   if (!Array.isArray(g.layerMap)) errors.push('layerMap must be an array')
   if (!Array.isArray(g.nodes)) errors.push('nodes must be an array')
   if (!Array.isArray(g.edges)) errors.push('edges must be an array')
+  if (!Array.isArray(g.claimedTensors)) errors.push('claimedTensors must be an array')
+  if (!Array.isArray(g.unmappedTensors)) errors.push('unmappedTensors must be an array')
+  if (typeof g.tensorCoveragePct !== 'number' || g.tensorCoveragePct < 0 || g.tensorCoveragePct > 100) {
+    errors.push('tensorCoveragePct must be between 0 and 100')
+  }
   if (!Array.isArray(g.warnings)) errors.push('warnings must be an array')
 
   const nodeIds = new Set<string>()
@@ -250,9 +252,10 @@ export function validateUnsupportedModelState(raw: unknown): ValidationResult<Un
   const errors: string[] = []
   if (!raw || typeof raw !== 'object') return { ok: false, errors: ['UnsupportedModelState must be an object'] }
   const u = raw as Record<string, unknown>
-  if (!isNonEmptyString(u.modelId)) errors.push('modelId must be a non-empty string')
-  if (u.status !== 'unsupported_out_of_catalog') errors.push('status must be unsupported_out_of_catalog')
+  if (u.status !== 'unsupported') errors.push(`status '${String(u.status)}' must be 'unsupported'`)
   if (!isNonEmptyString(u.reason)) errors.push('reason must be a non-empty string')
-  if (!Array.isArray(u.closestFamilySuggestions)) errors.push('closestFamilySuggestions must be an array')
+  if (!u.tensorSummary || typeof u.tensorSummary !== 'object') errors.push('tensorSummary must be an object')
+  if (typeof u.detectedLayerCount !== 'number' || u.detectedLayerCount < 0) errors.push('detectedLayerCount must be >= 0')
+  if (!Array.isArray(u.sampleKeys)) errors.push('sampleKeys must be an array')
   return errors.length === 0 ? { ok: true, value: raw as UnsupportedModelState, errors: [] } : { ok: false, errors }
 }

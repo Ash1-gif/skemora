@@ -1,7 +1,9 @@
 /**
- * Phase 1 Core IR Barrel Exports (`src/core/ir/index.ts`).
- * Strictly framework-agnostic: ZERO React, DOM, SVG renderer, or Three.js dependencies.
+ * Core IR Barrel Exports (`src/core/ir/index.ts`).
+ * SafeTensors-first, zero config.json dependency, zero React/Three.js/SVG imports.
  */
+export * from './manifest'
+export * from './topology'
 export * from './graph'
 export * from './storyboard'
 export * from './traits'

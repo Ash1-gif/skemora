@@ -1,12 +1,11 @@
 /**
- * Phase 1 Core IR: Layer 3 Curated Model Patch Contracts (`src/core/ir/patches.ts`).
+ * Core IR: Layer 3 Curated Model Patch Contracts (`src/core/ir/patches.ts`).
  * Built to scale cleanly to 1,200 curated models without raw SVG, JSX, or coordinates.
  */
 import type { GraphEdge, GraphNode, ValidationResult } from './graph'
 import { isNonEmptyString, validateGraphEdge, validateGraphNode } from './graph'
 import type { ExplanationBeat } from './storyboard'
 import { validateExplanationBeat } from './storyboard'
-import type { LayerScheduleRule } from './taxonomy'
 
 export type GraphPatchOp =
   | {
@@ -21,6 +20,7 @@ export type GraphPatchOp =
       op: 'swapTrait'
       slotId: string
       traitId: string
+      variantId?: string | number
       options?: Record<string, unknown>
     }
   | {
@@ -48,8 +48,8 @@ export type GraphPatchOp =
       sublabel?: string
     }
   | {
-      op: 'overrideLayerSchedule'
-      schedule: LayerScheduleRule
+      op: 'overrideVariantLabels'
+      labels: Record<string, string>
     }
 
 export type ExplanationPatchOp =
@@ -135,10 +135,10 @@ export function validateGraphPatchOp(raw: unknown, idx = 0): ValidationResult<Gr
       return isNonEmptyString(p.targetNodeId)
         ? { ok: true, value: raw as GraphPatchOp, errors: [] }
         : { ok: false, errors: [`graphPatches[${idx}].targetNodeId required`] }
-    case 'overrideLayerSchedule':
-      return p.schedule && typeof p.schedule === 'object'
+    case 'overrideVariantLabels':
+      return p.labels && typeof p.labels === 'object'
         ? { ok: true, value: raw as GraphPatchOp, errors: [] }
-        : { ok: false, errors: [`graphPatches[${idx}].schedule must be an object`] }
+        : { ok: false, errors: [`graphPatches[${idx}].labels must be an object`] }
     default:
       return { ok: false, errors: [`graphPatches[${idx}].op '${String(p.op)}' is unknown`] }
   }

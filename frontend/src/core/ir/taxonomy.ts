@@ -1,10 +1,12 @@
 /**
- * Phase 1 Core IR: Layer 1 Family Blueprints & Layer 2 Sub-Family Recipes (`src/core/ir/taxonomy.ts`).
- * Enforces declarative sub-family composition over inheritance or UI coupling.
+ * Core IR: Layer 1 Family Blueprints & Layer 2 Sub-Family Recipes (`src/core/ir/taxonomy.ts`).
+ * Pure SafeTensors-driven declarative recipes with zero `config.json` or UI dependencies.
  */
-import type { NormalizedConfig, ValidationResult } from './graph'
+import type { ValidationResult } from './graph'
 import { isNonEmptyString } from './graph'
+import type { SafeTensorsManifest } from './manifest'
 import type { ExplanationBeat } from './storyboard'
+import type { TensorTopology } from './topology'
 import type { SubgraphFragment } from './traits'
 
 export type MacroLayoutKind =
@@ -18,8 +20,8 @@ export type MacroLayoutKind =
 
 export interface FamilyBlueprintContext {
   modelId: string
-  config: NormalizedConfig
-  verifiedShapes?: Record<string, number[]>
+  manifest: SafeTensorsManifest
+  topology: TensorTopology
   variantCount: number
 }
 
@@ -30,6 +32,8 @@ export interface FamilyBlueprint {
   macroLayout: MacroLayoutKind
   requiredSlots: string[]
   optionalSlots: string[]
+  defaultGlobalSlots?: Record<string, string>
+  layerPrefixPatterns?: string[]
   buildSkeleton(ctx: FamilyBlueprintContext): SubgraphFragment
   buildMacroBeats(ctx: FamilyBlueprintContext): ExplanationBeat[]
 }
@@ -41,28 +45,19 @@ export type SlotAssignment =
       options?: Record<string, unknown>
     }
 
-export interface LayerScheduleRule {
-  kind: 'homogeneous' | 'dense_prefix' | 'alternating_pattern' | 'explicit_layer_types'
-  densePrefixKey?: string
-  defaultDensePrefix?: number
-  patternPeriod?: number
-  periodKey?: string
-  layerTypesKey?: string
-  slotOverridesByVariant?: Record<string, Record<string, SlotAssignment>>
+export interface TensorMatchRule {
+  requiredPatterns: string[]
+  optionalPatterns?: string[]
+  forbiddenPatterns?: string[]
+  layerPrefixPatterns: string[]
 }
 
 export interface SubFamilyRecipe {
   id: string
   familyId: string
   displayName: string
-  match: {
-    modelTypes?: string[]
-    architectures?: string[]
-    safeTensorSignatures?: string[]
-  }
-  slots: Record<string, SlotAssignment>
-  layerSchedule?: LayerScheduleRule
-  configMap: Record<string, string>
+  tensorMatch: TensorMatchRule
+  variantSlots: Record<string, Record<string, SlotAssignment>>
   defaultPacing?: {
     maxBeats?: number
     autoExpandTraitIds?: string[]
@@ -108,23 +103,19 @@ export function validateSubFamilyRecipe(raw: unknown): ValidationResult<SubFamil
   if (!isNonEmptyString(r.id)) errors.push('recipe.id must be a non-empty string')
   if (!isNonEmptyString(r.familyId)) errors.push('recipe.familyId must be a non-empty string')
   if (!isNonEmptyString(r.displayName)) errors.push('recipe.displayName must be a non-empty string')
-  if (!r.match || typeof r.match !== 'object') {
-    errors.push('recipe.match must be an object')
+  if (!r.tensorMatch || typeof r.tensorMatch !== 'object') {
+    errors.push('recipe.tensorMatch must be an object')
   } else {
-    const m = r.match as Record<string, unknown>
-    const hasMatchRule =
-      (Array.isArray(m.modelTypes) && m.modelTypes.length > 0) ||
-      (Array.isArray(m.architectures) && m.architectures.length > 0) ||
-      (Array.isArray(m.safeTensorSignatures) && m.safeTensorSignatures.length > 0)
-    if (!hasMatchRule) {
-      errors.push('recipe.match must declare at least one modelTypes, architectures, or safeTensorSignatures entry')
+    const tm = r.tensorMatch as Record<string, unknown>
+    if (!Array.isArray(tm.requiredPatterns) || tm.requiredPatterns.length === 0) {
+      errors.push('recipe.tensorMatch.requiredPatterns must be a non-empty array')
+    }
+    if (!Array.isArray(tm.layerPrefixPatterns) || tm.layerPrefixPatterns.length === 0) {
+      errors.push('recipe.tensorMatch.layerPrefixPatterns must be a non-empty array')
     }
   }
-  if (!r.slots || typeof r.slots !== 'object' || Object.keys(r.slots).length === 0) {
-    errors.push('recipe.slots must declare at least one slot assignment')
-  }
-  if (!r.configMap || typeof r.configMap !== 'object') {
-    errors.push('recipe.configMap must be an object')
+  if (!r.variantSlots || typeof r.variantSlots !== 'object' || Object.keys(r.variantSlots).length === 0) {
+    errors.push('recipe.variantSlots must declare at least one variant slot map (e.g. main)')
   }
   return errors.length === 0 ? { ok: true, value: raw as SubFamilyRecipe, errors: [] } : { ok: false, errors }
 }

@@ -17,7 +17,7 @@ export default defineConfig({
           if (id.includes('/src/subfamilies/index') || id.includes('\\src\\subfamilies\\index')) {
             return 'subfamily-index'
           }
-          if (id.includes('/src/catalog/index') || id.includes('\\src\\catalog\\index')) {
+          if (id.includes('/src/catalog/index.generated') || id.includes('\\src\\catalog\\index.generated')) {
             return 'catalog-index'
           }
           if (id.includes('/src/core/') || id.includes('\\src\\core\\') || id.includes('/src/traits/') || id.includes('\\src\\traits\\') || id.includes('/src/families/') || id.includes('\\src\\families\\')) {

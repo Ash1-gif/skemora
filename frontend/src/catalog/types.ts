@@ -1,17 +1,24 @@
 /**
- * Layer 3 Sharded Catalog Types (`src/catalog/types.ts`).
+ * Layer 3 Sparse Flagship Override Types (`src/catalog/types.ts`).
  */
 import type { CuratedModelRecord } from '../core/ir'
 
 export interface CatalogIndexEntry {
   repoId: string
-  packId: string
+  overrideId: string
   familyId: string
   subFamilyId: string
   displayName: string
   tags: string[]
 }
 
-export function defineModelPack(records: CuratedModelRecord[]): CuratedModelRecord[] {
-  return records
+export interface FeaturedModelHint {
+  repoId: string
+  displayName: string
+  familyId: string
+  categoryTag: string
+}
+
+export function defineModelOverride(record: CuratedModelRecord): CuratedModelRecord {
+  return record
 }

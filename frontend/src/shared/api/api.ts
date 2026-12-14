@@ -4,7 +4,7 @@ import type { SafeTensorsManifest, UnsupportedModelState } from '../../core/ir'
 import { buildDeclarativeClassicalManifest, loadSafeTensorsManifest } from '../../core/safetensors'
 import { resolveFromManifestAsync } from '../../core/resolver'
 import { adaptModelGraphIR, type AdaptedModelView } from '../../renderer'
-import { CATALOG_SEARCH_LIST, lookupCatalogEntry } from '../../catalog'
+import { CATALOG_SEARCH_LIST, FEATURED_EXAMPLES, lookupCatalogEntry } from '../../catalog'
 import { getLocalCheckpoint } from '../../engine/structural/localCheckpoint'
 import { annotate } from '../../graph/mapping'
 import { fetchInventory, clearTensorCache, type InventoryResult } from '../../graph/tensors'
@@ -103,18 +103,33 @@ function classifyCaughtError(err: unknown, modelId: string): Error {
 export async function searchModels(query: string, signal?: AbortSignal): Promise<any[]> {
   if (!query.trim()) return []
   const qLower = query.trim().toLowerCase()
-  const catalogHits = CATALOG_SEARCH_LIST.filter(
+  const overrideHits = CATALOG_SEARCH_LIST.filter(
     e => e.repoId.toLowerCase().includes(qLower) || e.displayName.toLowerCase().includes(qLower)
-  )
-    .slice(0, 5)
-    .map(e => ({
-      id: e.repoId,
-      author: e.repoId.includes('/') ? e.repoId.split('/')[0] : '',
-      pipeline_tag: e.familyId,
-      downloads: 0,
-      likes: 0,
-      curatedBadge: e.tags[0] ?? 'Curated',
-    }))
+  ).map(e => ({
+    id: e.repoId,
+    author: e.repoId.includes('/') ? e.repoId.split('/')[0] : '',
+    pipeline_tag: e.familyId,
+    downloads: 0,
+    likes: 0,
+    curatedBadge: e.tags[0] ?? 'Curated',
+  }))
+
+  const featuredHits = FEATURED_EXAMPLES.filter(
+    e => e.repoId.toLowerCase().includes(qLower) || e.displayName.toLowerCase().includes(qLower)
+  ).map(e => ({
+    id: e.repoId,
+    author: e.repoId.includes('/') ? e.repoId.split('/')[0] : '',
+    pipeline_tag: e.familyId,
+    downloads: 0,
+    likes: 0,
+    curatedBadge: lookupCatalogEntry(e.repoId)?.tags[0] ?? e.categoryTag,
+  }))
+
+  const localHitsMap = new Map<string, any>()
+  for (const h of [...overrideHits, ...featuredHits]) {
+    if (!localHitsMap.has(h.id)) localHitsMap.set(h.id, h)
+  }
+  const catalogHits = Array.from(localHitsMap.values()).slice(0, 6)
 
   try {
     const url = `https://huggingface.co/api/models?search=${encodeURIComponent(query)}&limit=8&full=false`

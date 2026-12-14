@@ -42,7 +42,13 @@ export const MULTIMODAL_RECIPES: SubFamilyRecipe[] = [
     "displayName": "Spatial-Merger / Pixel-Unshuffle VLM",
     "tensorMatch": {
       "requiredPatterns": [
-        "spatial_merger_vlm"
+        "visual\\.patch_embed",
+        "visual\\.merger",
+        "self_attn\\.q_proj\\.weight"
+      ],
+      "optionalPatterns": [
+        "mlp\\.gate_proj\\.weight",
+        "experts\\.\\d+\\."
       ],
       "layerPrefixPatterns": [
         "^(?:language_model\\.model\\.layers|model\\.language_model\\.layers|model\\.layers|transformer\\.h|gpt_neox\\.layers|encoder\\.layer|decoder\\.block)\\.(\\d+)\\."

@@ -22,7 +22,12 @@ export const TEXT_RECIPES: SubFamilyRecipe[] = [
       "forbiddenPatterns": [
         "experts\\.\\d+\\.",
         "kv_a_proj_with_mqa",
-        "linear_attn\\."
+        "linear_attn\\.",
+        "visual\\.patch_embed",
+        "visual\\.merger",
+        "vision_tower",
+        "vision_model",
+        "multi_modal_projector"
       ],
       "layerPrefixPatterns": [
         "^(?:language_model\\.model\\.layers|model\\.language_model\\.layers|model\\.layers|transformer\\.h|gpt_neox\\.layers|encoder\\.layer|decoder\\.block)\\.(\\d+)\\."

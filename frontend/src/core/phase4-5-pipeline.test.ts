@@ -6,7 +6,7 @@ import { storyboardToFlowStages, storyboardToStageNarrations } from './explainer
 import { adaptModelGraphIR } from '../renderer'
 import { ALL_BUILTIN_TRAITS } from '../traits'
 import { SUBFAMILY_MATCH_INDEX, loadSubFamilyDomain } from '../subfamilies'
-import { CATALOG_PACK_LOADERS, CATALOG_SEARCH_LIST, loadCuratedModelRecord } from '../catalog'
+import { CATALOG_OVERRIDE_LOADERS, CATALOG_SEARCH_LIST, FEATURED_EXAMPLES, loadCuratedModelRecord } from '../catalog'
 
 function buildSingleHeaderBuffer(headerObj: Record<string, unknown>): ArrayBuffer {
   const jsonBytes = new TextEncoder().encode(JSON.stringify(headerObj))
@@ -17,7 +17,7 @@ function buildSingleHeaderBuffer(headerObj: Record<string, unknown>): ArrayBuffe
   return buf
 }
 
-describe('Phase 4 & 5 Gate: 66 Traits, Multi-Subfolder SafeTensors, 268 Sub-Families & 1,203 Packs', () => {
+describe('Phase 4–7 Gate: 66 Traits, Multi-Subfolder SafeTensors, 268 Sub-Families & Sparse Overrides', () => {
   it('registers all 66 Atomic Traits including 27 non-text domain traits with quantitative insights & no filler', () => {
     expect(ALL_BUILTIN_TRAITS.length).toBe(66)
     const cats = new Set(ALL_BUILTIN_TRAITS.map(t => t.category))
@@ -125,21 +125,18 @@ describe('Phase 4 & 5 Gate: 66 Traits, Multi-Subfolder SafeTensors, 268 Sub-Fami
     expect(loadedTotal).toBe(268)
   })
 
-  it('validates all 1,203+ migrated catalog records across all 53 sharded packs', async () => {
-    expect(CATALOG_SEARCH_LIST.length).toBeGreaterThanOrEqual(1203)
-    const packIds = Object.keys(CATALOG_PACK_LOADERS)
-    expect(packIds.length).toBeGreaterThanOrEqual(50)
+  it('validates sparse flagship overrides and lazy loaders without metadata stubs', async () => {
+    const overrideIds = Object.keys(CATALOG_OVERRIDE_LOADERS)
+    expect(overrideIds.length).toBeGreaterThanOrEqual(6)
+    expect(CATALOG_SEARCH_LIST.length).toBeGreaterThanOrEqual(overrideIds.length)
+    expect(FEATURED_EXAMPLES.length).toBeGreaterThanOrEqual(8)
 
-    let recCount = 0
-    for (const packId of packIds) {
-      const pack = await CATALOG_PACK_LOADERS[packId]()
-      expect(pack.length).toBeGreaterThan(0)
-      for (const rec of pack) {
-        expect(validateCuratedModelRecord(rec).ok, `invalid record ${rec.repoIds[0]}`).toBe(true)
-        recCount++
-      }
+    for (const overrideId of overrideIds) {
+      const rec = await CATALOG_OVERRIDE_LOADERS[overrideId]()
+      expect(validateCuratedModelRecord(rec).ok, `invalid override ${overrideId}`).toBe(true)
+      const patchCount = (rec.graphPatches?.length ?? 0) + (rec.explanationPatches?.length ?? 0)
+      expect(patchCount, `empty stub in ${overrideId}`).toBeGreaterThanOrEqual(1)
     }
-    expect(recCount).toBe(1203)
 
     const hit = await loadCuratedModelRecord('2Noise/ChatTTS')
     expect(hit?.extendsSubFamily).toBe('audio.flow_diffusion_tts')

@@ -18,7 +18,11 @@ import { compileModelFromManifest } from '../compiler'
 import { parseTensorTopology } from '../safetensors'
 import { getFamilyBlueprint, inferFamilyIdFromTopology, listFamilyBlueprints } from '../../families'
 import { loadCuratedModelRecord } from '../../catalog'
-import { loadSubFamilyRecipe, matchSubFamilyIndexEntry } from '../../subfamilies'
+import {
+  loadSubFamilyRecipe,
+  matchSubFamilyIndexEntry,
+  resolveCanonicalSubFamilyId,
+} from '../../subfamilies'
 import { CURATED_SHOWCASE_MODELS, findCuratedModelRecord } from './curatedModels'
 import { BUILTIN_SUBFAMILY_RECIPES } from './recipes'
 
@@ -164,13 +168,16 @@ export function resolveFromManifest(input: ResolveManifestInput): ResolveFromMan
     )
   }
 
-  // Build custom prefix patterns from curated recipe if matched
+  // Build custom prefix patterns from curated override if matched
   const curated = findCuratedModelRecord(repoId)
   const allRecipes = [...extraRecipes, ...BUILTIN_SUBFAMILY_RECIPES]
-  const curatedRecipe = curated ? allRecipes.find(r => r.id === curated.extendsSubFamily) : undefined
+  const canonicalCuratedSub = curated ? resolveCanonicalSubFamilyId(curated.extendsSubFamily) : undefined
+  const curatedRecipe = curated
+    ? allRecipes.find(r => r.id === curated.extendsSubFamily || resolveCanonicalSubFamilyId(r.id) === canonicalCuratedSub)
+    : undefined
   const initialTopo = parseTensorTopology(manifest, curatedRecipe?.tensorMatch.layerPrefixPatterns)
 
-  // 1. Curated Layer-3 Model Match
+  // 1. Curated Layer-3 Sparse Override Match
   if (curated && curatedRecipe) {
     const family = getFamilyBlueprint(curatedRecipe.familyId)
     if (family) {
@@ -297,12 +304,15 @@ export async function resolveFromManifestAsync(
     }
   }
 
-  // 1. Lazy Curated Layer-3 Catalog Pack Match
+  // 1. Lazy Sparse Flagship Override Match (`catalog/overrides/*.ts` -> `curationLevel: 'curated'`)
   const curated = (await loadCuratedModelRecord(repoId)) ?? findCuratedModelRecord(repoId)
   if (curated) {
+    const canonicalSubId = resolveCanonicalSubFamilyId(curated.extendsSubFamily)
     const subFamily =
-      (await loadSubFamilyRecipe(curated.extendsSubFamily)) ??
-      BUILTIN_SUBFAMILY_RECIPES.find(r => r.id === curated.extendsSubFamily)
+      (await loadSubFamilyRecipe(canonicalSubId)) ??
+      BUILTIN_SUBFAMILY_RECIPES.find(
+        r => r.id === curated.extendsSubFamily || resolveCanonicalSubFamilyId(r.id) === canonicalSubId
+      )
     if (subFamily) {
       const fam = getFamilyBlueprint(subFamily.familyId)
       if (fam) {

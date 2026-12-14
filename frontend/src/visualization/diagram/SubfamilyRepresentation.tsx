@@ -150,7 +150,7 @@ export const SubfamilyRepresentation: React.FC<SubfamilyRepresentationProps> = (
           )}
           {modularRepoCount > 0 && (
             <div style={{ marginTop: 4, fontSize: 10.5, color: '#475569' }}>
-              <strong>Modular Tier 3:</strong> {modularRepoCount} verified HF checkpoint{modularRepoCount === 1 ? '' : 's'}
+              <strong>Flagship Overrides:</strong> {modularRepoCount} curated HF checkpoint{modularRepoCount === 1 ? '' : 's'}
             </div>
           )}
         </div>

@@ -17,6 +17,8 @@ import type {
 import { compileModelFromManifest } from '../compiler'
 import { parseTensorTopology } from '../safetensors'
 import { getFamilyBlueprint, inferFamilyIdFromTopology, listFamilyBlueprints } from '../../families'
+import { loadCuratedModelRecord } from '../../catalog'
+import { loadSubFamilyRecipe, matchSubFamilyIndexEntry } from '../../subfamilies'
 import { CURATED_SHOWCASE_MODELS, findCuratedModelRecord } from './curatedModels'
 import { BUILTIN_SUBFAMILY_RECIPES } from './recipes'
 
@@ -37,6 +39,7 @@ export interface ResolveManifestInput {
   displayName?: string
   manifest: SafeTensorsManifest
   extraRecipes?: SubFamilyRecipe[]
+  overrideSubFamilyId?: string
 }
 
 function scoreRecipe(recipe: SubFamilyRecipe, allKeys: string[], topology: TensorTopology): number {
@@ -243,6 +246,116 @@ export function resolveFromManifest(input: ResolveManifestInput): ResolveFromMan
     initialTopo,
     `Tensor keys in '${repoId ?? 'manifest'}' do not match any of the 18 neural architecture families or supported sub-family recipes.`
   )
+}
+
+/**
+ * Lazy-loaded SafeTensors Resolution Cascade across all 1,203 curated models (53 packs)
+ * and all 268 Layer-2 sub-family recipes (18 domain shards).
+ */
+export async function resolveFromManifestAsync(
+  input: ResolveManifestInput
+): Promise<ResolveFromManifestResult> {
+  const { manifest, extraRecipes = [] } = input
+  const repoId = input.repoId ?? manifest.modelId
+  const allKeys = Object.keys(manifest.weightMap)
+
+  if (allKeys.length === 0) {
+    const emptyTopo = parseTensorTopology(manifest)
+    return buildUnsupportedState(
+      repoId,
+      manifest,
+      emptyTopo,
+      'Empty SafeTensors manifest: no weight keys found in weight_map.'
+    )
+  }
+
+  // Allow explicit sub-family override (e.g. scaffold_model.ts --subfamily <id>)
+  if (input.overrideSubFamilyId) {
+    const explicitRecipe = await loadSubFamilyRecipe(input.overrideSubFamilyId)
+    if (explicitRecipe) {
+      const fam = getFamilyBlueprint(explicitRecipe.familyId)
+      if (fam) {
+        const topo = parseTensorTopology(manifest, explicitRecipe.tensorMatch.layerPrefixPatterns)
+        const curatedRec = (await loadCuratedModelRecord(repoId)) ?? findCuratedModelRecord(repoId)
+        const compiled = compileModelFromManifest({
+          modelId: repoId ?? explicitRecipe.id,
+          displayName: input.displayName ?? curatedRec?.displayName,
+          manifest,
+          topology: topo,
+          family: fam,
+          subFamily: explicitRecipe,
+          curatedRecord: curatedRec,
+        })
+        return {
+          status: 'resolved',
+          resolutionKind: curatedRec ? 'curated' : 'subfamily',
+          graph: compiled.graph,
+          storyboard: compiled.storyboard,
+          topology: topo,
+        }
+      }
+    }
+  }
+
+  // 1. Lazy Curated Layer-3 Catalog Pack Match
+  const curated = (await loadCuratedModelRecord(repoId)) ?? findCuratedModelRecord(repoId)
+  if (curated) {
+    const subFamily =
+      (await loadSubFamilyRecipe(curated.extendsSubFamily)) ??
+      BUILTIN_SUBFAMILY_RECIPES.find(r => r.id === curated.extendsSubFamily)
+    if (subFamily) {
+      const fam = getFamilyBlueprint(subFamily.familyId)
+      if (fam) {
+        const topo = parseTensorTopology(manifest, subFamily.tensorMatch.layerPrefixPatterns)
+        const compiled = compileModelFromManifest({
+          modelId: repoId ?? curated.repoIds[0],
+          displayName: input.displayName ?? curated.displayName,
+          manifest,
+          topology: topo,
+          family: fam,
+          subFamily,
+          curatedRecord: curated,
+        })
+        return {
+          status: 'resolved',
+          resolutionKind: 'curated',
+          graph: compiled.graph,
+          storyboard: compiled.storyboard,
+          topology: topo,
+        }
+      }
+    }
+  }
+
+  // 2. Generated Compact Index Match across all 268 Sub-Families -> lazy load single domain shard
+  const idxEntry = matchSubFamilyIndexEntry(manifest)
+  if (idxEntry) {
+    const subFamily = await loadSubFamilyRecipe(idxEntry.id)
+    if (subFamily) {
+      const fam = getFamilyBlueprint(subFamily.familyId)
+      if (fam) {
+        const topo = parseTensorTopology(manifest, subFamily.tensorMatch.layerPrefixPatterns)
+        const compiled = compileModelFromManifest({
+          modelId: repoId ?? subFamily.id,
+          displayName: input.displayName,
+          manifest,
+          topology: topo,
+          family: fam,
+          subFamily,
+        })
+        return {
+          status: 'resolved',
+          resolutionKind: 'subfamily',
+          graph: compiled.graph,
+          storyboard: compiled.storyboard,
+          topology: topo,
+        }
+      }
+    }
+  }
+
+  // 3-4. Built-in recipes + 18-Family structural fallback + Bounded UnsupportedModelState
+  return resolveFromManifest({ ...input, extraRecipes })
 }
 
 export { CURATED_SHOWCASE_MODELS, BUILTIN_SUBFAMILY_RECIPES }

@@ -1,4 +1,4 @@
-import { deltaAt, usesRope } from '../spec'
+import { deltaAt, usesRope } from '../specHelpers'
 import type { ArchSpec } from '../spec'
 import { buildArchitectureIR } from '../ir/architectureIR'
 import type {

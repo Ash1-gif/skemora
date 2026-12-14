@@ -1,5 +1,5 @@
-import { tableAt, type NgramTable, deltaAt, usesRope, type DeltaSpec } from '../../../engine/spec'
-import { isLayerMoe, type ArchSpec } from '../../../engine/spec'
+import { tableAt, deltaAt, usesRope, isLayerMoe } from '../../../engine/specHelpers'
+import type { NgramTable, DeltaSpec, ArchSpec } from '../../../engine/spec'
 import { type IRTower } from '../../../engine/ir/architectureIR'
 import type { FlowMoeRouting } from '../../../engine/semantic/flowSimulation'
 import { MASK, type AtlasOptions } from './core'

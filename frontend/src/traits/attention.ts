@@ -202,22 +202,50 @@ function makeAttnTrait(spec: AttnVariantSpec): AtomicTrait {
     buildExplanationBeats(ctx) {
       const m = this.extractMetrics(ctx)
       const rootId = `${ctx.prefix}${ctx.slotId}`
+      const highlightTensors = Object.keys(ctx.matchedTensors).slice(0, 6)
+      const dimDesc = m.dModel ? ` at D=${m.dModel}` : ''
+      const projDesc =
+        m.qProjOut && m.kProjOut
+          ? ` (Q_out=${m.qProjOut}, KV_out=${m.kProjOut}${m.hasBias ? ', with QKV bias' : ''})`
+          : ''
+      const fp8Desc = m.hasFp8 ? ' FP8 weight_scale_inv tensors present.' : ''
       const contrast =
         spec.mode === 'mla'
-          ? 'Shrinks KV cache via low-rank joint compression (~93% savings vs MHA).'
+          ? `Jointly compresses Keys & Values into a low-rank c_KV=${m.kvLoraRank ?? 512} latent${m.qLoraRank ? ` and q_a=${m.qLoraRank}` : ''}, slashing KV cache by ~${m.kvSavingsPct ?? 93}% vs standard MHA.`
           : m.gqaRatio && m.gqaRatio !== '1:1'
-            ? `${m.gqaRatio} query-to-KV sharing cuts KV cache by ${m.kvSavingsPct}% vs MHA.`
+            ? `Shares KV heads at a ${m.gqaRatio} query-to-KV ratio${projDesc}, reducing per-token KV cache footprint by ${m.kvSavingsPct}% vs 1:1 MHA.${fp8Desc}`
             : spec.mode === 'deltanet'
-              ? 'Fixed-size associative matrix state eliminates O(S) KV growth.'
-              : 'Preserves full per-head Key-Value capacity (1:1 Q/KV).'
+              ? `Updates a fixed-size associative matrix state per token via Delta Rule${dimDesc}, keeping decode memory O(1) regardless of sequence length.`
+              : spec.mode === 'nsa'
+                ? `Combines compressed coarse tokens, top-k sparse token blocks, and a local sliding window${dimDesc} to attend long contexts sub-quadratically.`
+                : `Computes full 1:1 query-key-value attention across all heads${dimDesc}${projDesc}.${fp8Desc}`
+
+      const insightCallout =
+        spec.mode === 'mla'
+          ? `~${m.kvSavingsPct ?? 93}% KV cache reduction via latent compression (c_KV=${m.kvLoraRank ?? 512}) vs MHA.`
+          : m.gqaRatio && m.gqaRatio !== '1:1'
+            ? `${m.gqaRatio} head sharing saves ${m.kvSavingsPct}% KV memory bandwidth during decoding.`
+            : spec.mode === 'deltanet'
+              ? 'O(1) recurrent matrix memory eliminates linear KV cache growth over ultra-long contexts.'
+              : spec.mode === 'nsa'
+                ? 'Block-sparse top-k indexing skips >80% of distant KV pairs without losing needle recall.'
+                : m.hasBias
+                  ? 'Explicit Q/K/V biases act as learned attention sinks during context extension.'
+                  : '1:1 ungrouped K/V heads maximize per-head representational capacity.'
+
       return [
         mkBeat(ctx, 'overview', {
           title: spec.displayName,
+          subtitle: m.qProjOut ? `Q=${m.qProjOut} -> KV=${m.kProjOut ?? m.qProjOut}` : `${highlightTensors.length} SafeTensors`,
           preset: spec.importanceWeight === 3 ? 3 : 2,
+          expandNodeIds: [rootId],
           focusNodeIds: [rootId],
           formulaLatex: spec.formulaLatex,
-          narration: `${spec.displayName} claims ${Object.keys(ctx.matchedTensors).length} tensor keys. ${contrast}`,
-          contrastTag: String(m.gqaRatio || spec.displayName),
+          narration: contrast,
+          insightCallout,
+          contrastTag: String(m.gqaRatio && m.gqaRatio !== '1:1' ? `${m.gqaRatio} KV Share` : spec.displayName),
+          highlightTensors,
+          stageKind: spec.mode === 'mla' ? 'mla' : spec.mode === 'deltanet' ? 'linear_rnn' : 'qkv',
           importance: spec.importanceWeight,
         }),
       ]

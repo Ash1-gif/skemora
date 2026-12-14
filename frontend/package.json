@@ -4,11 +4,14 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "predev": "./node_modules/.bin/vite-node ../scripts/build_subfamily_index.ts && ./node_modules/.bin/vite-node ../scripts/build_catalog_index.ts",
     "dev": "vite",
     "typecheck": "tsc -b",
+    "prebuild": "./node_modules/.bin/vite-node ../scripts/build_subfamily_index.ts && ./node_modules/.bin/vite-node ../scripts/build_catalog_index.ts",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "new:model": "./node_modules/.bin/vite-node ../scripts/scaffold_model.ts"
   },
   "dependencies": {
     "@types/three": "^0.187.0",

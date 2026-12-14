@@ -1,6 +1,6 @@
 import { deltaSteps } from './delta'
-import { tableAt, deltaAt, usesRope } from '../spec'
-import { isLayerMoe, type ArchSpec, type VisionSpec, type ProjectorSpec } from '../spec'
+import { tableAt, deltaAt, usesRope, isLayerMoe } from '../specHelpers'
+import type { ArchSpec, VisionSpec, ProjectorSpec } from '../spec'
 import { buildArchitectureIR } from '../ir/architectureIR'
 import { buildComposableFlowTimeline } from '../domains/composableRenderer'
 import type { RichFlowStepMeta } from '../domains/types'

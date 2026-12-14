@@ -51,13 +51,21 @@ function makePosTrait(spec: {
       return mkPresetSubgraph(ctx, rootNode, [], [])
     },
     buildExplanationBeats(ctx) {
+      const m = this.extractMetrics(ctx)
+      const highlightTensors = Object.keys(ctx.matchedTensors).slice(0, 4)
       return [
         mkBeat(ctx, 'overview', {
           title: spec.displayName,
+          subtitle: m.maxPositions ? `Max context ${m.maxPositions}` : undefined,
           preset: 3,
           focusNodeIds: [`${ctx.prefix}${ctx.slotId}`],
           formulaLatex: spec.formulaLatex,
-          narration: spec.contrast,
+          narration: `${spec.contrast}${m.maxPositions ? ` Explicit table supports up to ${m.maxPositions} positions (D=${m.dim ?? '?'}).` : ''}`,
+          ...(spec.importanceWeight >= 2
+            ? { insightCallout: 'Encodes relative token distances cleanly without exploding absolute position lookup tables.' }
+            : {}),
+          highlightTensors,
+          stageKind: 'rope',
           importance: spec.importanceWeight,
         }),
       ]

@@ -2,8 +2,10 @@ import { Fragment, useEffect, useState, useRef, useCallback, useMemo, lazy, Susp
 import {
   fetchArchSpec,
   fetchModelInventory,
+  getCachedAdaptedView,
   searchModels,
   HuggingFaceApiError,
+  UnsupportedModelError,
   downloadArchitectureDiagram,
   sanitizeExportFilename,
   svgToPngBlob,
@@ -13,7 +15,8 @@ import { fmtParams, fmtNum, type ArchSpec } from '../../shared/model-metadata/ty
 import { EXAMPLES } from '../../data/curatedModels'
 import { FamilyRepresentation } from './FamilyRepresentation'
 import { SubfamilyRepresentation } from './SubfamilyRepresentation'
-import { tableAt, deltaAt, usesRope, isLayerMoe, verifySpecAgainstTensors } from '../../engine/spec'
+import { tableAt, deltaAt, usesRope, isLayerMoe, verifySpecAgainstTensors } from '../../engine/specHelpers'
+import type { UnsupportedModelState } from '../../core/ir'
 import { annotate } from '../../graph/mapping'
 import type { MetadataCoverage, TensorInfo } from '../../graph/types'
 import { buildSemanticTree } from '../../engine/semantic/tree'
@@ -191,6 +194,7 @@ export default function DiagramView({ model }: { model: string }) {
   const [inventoryCoverage, setInventoryCoverage] = useState<MetadataCoverage | null>(null)
   const [inventoryNote, setInventoryNote] = useState<string | null>(null)
   const [err, setErr] = useState('')
+  const [unsupportedState, setUnsupportedState] = useState<UnsupportedModelState | null>(null)
   const [loading, setLoading] = useState(true)
 
   // Interactive Workspace State
@@ -491,6 +495,7 @@ export default function DiagramView({ model }: { model: string }) {
     let active = true
     setLoading(true)
     setErr('')
+    setUnsupportedState(null)
     fittedKeyRef.current = null
     ;(async () => {
       const loadOnce = async () => {
@@ -526,9 +531,11 @@ export default function DiagramView({ model }: { model: string }) {
         }
         if (!active || controller.signal.aborted) return
         const { s, inv } = loaded
-        const annotated = inv.tensors.length > 0 ? annotate(inv.tensors) : []
+        const cachedAdapted = getCachedAdaptedView(model)
+        const baseTensors = inv.tensors.length > 0 ? inv.tensors : (cachedAdapted?.tensors ?? [])
+        const annotated = baseTensors.length > 0 ? annotate(baseTensors) : []
         const verifiedSpec: ArchSpec = { ...s }
-        if (annotated.length > 0) {
+        if (annotated.length > 0 && !cachedAdapted) {
           verifySpecAgainstTensors(verifiedSpec, annotated, inv.coverage)
         }
         setSpec(verifiedSpec)
@@ -538,7 +545,13 @@ export default function DiagramView({ model }: { model: string }) {
         setLoading(false)
       } catch (e: any) {
         if (!active || controller.signal.aborted) return
-        setErr(e?.message || 'Failed to load model specification')
+        if (e instanceof UnsupportedModelError) {
+          setUnsupportedState(e.state)
+          setErr(e.message)
+        } else {
+          setUnsupportedState(null)
+          setErr(e?.message || 'Failed to load model specification')
+        }
         setLoading(false)
       }
     })()
@@ -576,11 +589,16 @@ export default function DiagramView({ model }: { model: string }) {
     }
   }, [model, selectedLayer, selectedVisionLayer, inventoryCoverage?.shardsNotInspected, spec !== null])
 
+  const adaptedView = useMemo(() => (spec ? getCachedAdaptedView(model) : null), [spec, model])
+
   // Build semantic tree
   const semanticTree = useMemo(() => {
     if (!spec) return null
+    if (adaptedView && tensors.length === adaptedView.tensors.length && selectedLayer === 0 && selectedVisionLayer === 0) {
+      return adaptedView.semanticTree
+    }
     return buildSemanticTree(spec, tensors, selectedLayer, selectedVisionLayer)
-  }, [spec, tensors, selectedLayer, selectedVisionLayer])
+  }, [spec, adaptedView, tensors, selectedLayer, selectedVisionLayer])
 
   // Current workspace state object
   const workspaceState: WorkspaceState = useMemo(
@@ -626,6 +644,9 @@ export default function DiagramView({ model }: { model: string }) {
 
   const flowTimeline = useMemo(() => {
     if (!spec || !spatial) return []
+    if (adaptedView && adaptedView.flowStages.length > 0) {
+      return adaptedView.flowStages
+    }
     return buildFlowTimeline(spec, semanticTree, layout, {
       prompt: flowPrompt,
       preset,
@@ -633,7 +654,7 @@ export default function DiagramView({ model }: { model: string }) {
       selectedVisionLayer,
       imagePreset,
     })
-  }, [spec, spatial, semanticTree, layout, flowPrompt, preset, selectedLayer, selectedVisionLayer, imagePreset])
+  }, [spec, spatial, adaptedView, semanticTree, layout, flowPrompt, preset, selectedLayer, selectedVisionLayer, imagePreset])
 
   useEffect(() => {
     if (flowTimeline.length === 0) {
@@ -1078,9 +1099,23 @@ export default function DiagramView({ model }: { model: string }) {
     return (
       <>
         <main className="error" role="alert">
-          <h2>Architecture Unavailable</h2>
+          <h2>{unsupportedState ? 'Model Outside Catalog Scope' : 'Architecture Unavailable'}</h2>
           <p>{err}</p>
-          <p>The configuration for {model} could not be parsed.</p>
+          {unsupportedState ? (
+            <div style={{ textAlign: 'left', margin: '10px auto', maxWidth: 520, fontSize: 12, color: '#475569', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: 8, padding: 12 }}>
+              <div><strong>Tensors:</strong> {unsupportedState.tensorSummary.totalTensors} · <strong>Layers detected:</strong> {unsupportedState.detectedLayerCount}</div>
+              {unsupportedState.closestFamilyId && (
+                <div><strong>Closest family suggestion:</strong> <code>{unsupportedState.closestFamilyId}</code></div>
+              )}
+              {unsupportedState.sampleKeys.length > 0 && (
+                <div style={{ marginTop: 6 }}>
+                  <strong>Sample keys:</strong> <code>{unsupportedState.sampleKeys.slice(0, 4).join(', ')}</code>
+                </div>
+              )}
+            </div>
+          ) : (
+            <p>The configuration for {model} could not be parsed.</p>
+          )}
           <div className="error-actions">
             <button type="button" className="btn-error-primary" onClick={() => window.location.reload()}>
               Retry
@@ -1424,6 +1459,21 @@ export default function DiagramView({ model }: { model: string }) {
             onPromptChange={setFlowPrompt}
             imagePreset={imagePreset}
             onImagePresetChange={setImagePreset}
+            storyboard={adaptedView?.storyboard ?? null}
+            modelGraph={adaptedView?.graph ?? null}
+            tensors={tensors}
+            onActivePresetChange={setPreset}
+            onExpandNodes={nodeIds => {
+              setExpandedIds(prev => {
+                const next = new Set(prev)
+                for (const nid of nodeIds) next.add(nid)
+                return next
+              })
+            }}
+            onHighlightNodes={nodeIds => {
+              if (nodeIds[0]) setSelectedNodeId(nodeIds[0])
+            }}
+            onSelectLayer={setSelectedLayer}
           />
         </Suspense>
       )}

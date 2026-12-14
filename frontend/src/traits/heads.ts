@@ -55,13 +55,26 @@ function makeHeadTrait(spec: {
       return mkPresetSubgraph(ctx, rootNode, projChild, [])
     },
     buildExplanationBeats(ctx) {
+      const m = this.extractMetrics(ctx)
+      const highlightTensors = Object.keys(ctx.matchedTensors).slice(0, 6)
       return [
         mkBeat(ctx, 'overview', {
           title: spec.displayName,
+          subtitle: m.vocabOrOut ? `Out=${m.vocabOrOut}` : `${m.tensorCount} SafeTensors`,
           preset: spec.importanceWeight === 3 ? 3 : 1,
           focusNodeIds: [`${ctx.prefix}${ctx.slotId}`],
           formulaLatex: spec.formulaLatex,
-          narration: spec.contrast,
+          narration: `${spec.contrast}${m.vocabOrOut && m.dModel ? ` Projects hidden vectors (${m.dModel}) into ${m.vocabOrOut} output dimensions.` : ''}`,
+          ...(spec.importanceWeight >= 2
+            ? {
+                insightCallout:
+                  spec.id === 'head.mtp'
+                    ? 'Multi-Token Prediction densifies training supervision and speeds speculative inference.'
+                    : 'Maps terminal latent representations to task logits or target coordinates.',
+              }
+            : {}),
+          highlightTensors,
+          stageKind: 'logits',
           importance: spec.importanceWeight,
         }),
       ]

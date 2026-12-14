@@ -1,4 +1,6 @@
-import { completeTable, tableAt, deltaAt, usesRope } from '../engine/spec'
+import { completeTable, tableAt, deltaAt, usesRope, isLayerMoe, verifySpecAgainstTensors } from '../engine/specHelpers'
+import { MOE_MODEL_TYPES } from '../engine/families'
+import type { ArchSpec } from '../engine/spec'
 import type {
   ArchGraph,
   GraphNode,
@@ -14,7 +16,7 @@ import type {
 } from './types'
 import { annotate } from './mapping'
 import { indexTensors, type TensorIndex } from './tensors'
-import { isLayerMoe, MOE_MODEL_TYPES, verifySpecAgainstTensors, type ArchSpec } from '../engine/spec'
+// MOE_MODEL_TYPES imported cleanly from ../engine/families above
 
 const MOE_TYPES = MOE_MODEL_TYPES
 

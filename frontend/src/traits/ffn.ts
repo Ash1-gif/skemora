@@ -148,17 +148,31 @@ function makeFfnTrait(spec: {
     buildExplanationBeats(ctx) {
       const m = this.extractMetrics(ctx)
       const rootId = `${ctx.prefix}${ctx.slotId}`
+      const highlightTensors = Object.keys(ctx.matchedTensors).slice(0, 6)
+      const expStr = m.expansionRatio ? `${m.expansionRatio}x` : 'expanded'
+      const dimInfo = m.dModel && m.intermediateSize ? ` (D=${m.dModel} -> I=${m.intermediateSize})` : ''
       const msg = isMoe
-        ? `Routes each token cleanly across ${m.routedExperts ?? 'sparse'} experts${m.hasSharedExpert ? ' plus an always-on shared path' : ''}, decoupling memory capacity from active FLOPs.`
-        : `Expands hidden states${m.expansionRatio ? ` by ${m.expansionRatio}x` : ''} via ${spec.displayName}.`
+        ? `Routes each token cleanly across ${m.routedExperts ?? 'sparse'} routed experts${m.hasSharedExpert ? ' plus an always-active shared expert pathway' : ''}${dimInfo}, scaling parameter capacity without proportional FLOPs.`
+        : `Projects hidden states${dimInfo} (${expStr} width${m.hasFp8 ? ', FP8 scale tensors' : ''}) through ${spec.displayName} to inject token-wise nonlinear mixing.`
+      const insightCallout = isMoe
+        ? `Sparse routing across ${m.routedExperts ?? 'E'} experts decouples total memory from active per-token compute${m.hasSharedExpert ? ' while shared experts anchor common knowledge' : ''}.`
+        : spec.mode === 'swiglu' || spec.mode === 'geglu'
+          ? `Multiplicative gating (${expStr} ratio) improves perplexity over standard dense 2-layer MLPs at matched parameter budgets.`
+          : `Standard 2-matrix dense MLP expansion (${expStr} ratio) with single elementwise activation.`
+
       return [
         mkBeat(ctx, 'overview', {
           title: spec.displayName,
+          subtitle: isMoe ? `${m.routedExperts ?? 'E'} experts` : m.intermediateSize ? `I=${m.intermediateSize} (${expStr})` : `${highlightTensors.length} tensors`,
           preset: spec.importanceWeight === 3 ? 3 : 2,
+          expandNodeIds: [rootId],
           focusNodeIds: [rootId],
           formulaLatex: spec.formulaLatex,
           narration: msg,
-          contrastTag: isMoe ? `${m.routedExperts ?? 'Sparse'} Experts` : `${m.expansionRatio ?? '?'}x Width`,
+          insightCallout,
+          contrastTag: isMoe ? `${m.routedExperts ?? 'Sparse'} Experts` : m.expansionRatio ? `${m.expansionRatio}x Width` : spec.displayName,
+          highlightTensors,
+          stageKind: isMoe ? 'moe' : 'swiglu',
           importance: spec.importanceWeight,
         }),
       ]

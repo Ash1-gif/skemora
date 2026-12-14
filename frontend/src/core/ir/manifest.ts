@@ -6,7 +6,11 @@
  */
 import type { ValidationResult } from './graph'
 
-export type SafeTensorsManifestSource = 'index_json' | 'single_header'
+export type SafeTensorsManifestSource =
+  | 'index_json'
+  | 'single_header'
+  | 'multi_component_index'
+  | 'declarative_classical'
 
 export interface TensorShapeMeta {
   shape: number[]
@@ -28,8 +32,13 @@ export function validateSafeTensorsManifest(raw: unknown): ValidationResult<Safe
     return { ok: false, errors: ['SafeTensorsManifest must be an object'] }
   }
   const m = raw as Record<string, unknown>
-  if (m.source !== 'index_json' && m.source !== 'single_header') {
-    errors.push(`manifest.source '${String(m.source)}' must be 'index_json' or 'single_header'`)
+  if (
+    m.source !== 'index_json' &&
+    m.source !== 'single_header' &&
+    m.source !== 'multi_component_index' &&
+    m.source !== 'declarative_classical'
+  ) {
+    errors.push(`manifest.source '${String(m.source)}' must be a valid SafeTensorsManifestSource`)
   }
   if (!m.weightMap || typeof m.weightMap !== 'object' || Array.isArray(m.weightMap)) {
     errors.push('manifest.weightMap must be a Record<string, string>')

@@ -200,8 +200,13 @@ export function validateModelGraphIR(raw: unknown): ValidationResult<ModelGraphI
   if (!VALID_CURATION.has(g.curationLevel as CurationLevel)) {
     errors.push(`curationLevel '${String(g.curationLevel)}' must be curated | subfamily | family`)
   }
-  if (g.manifestSource !== 'index_json' && g.manifestSource !== 'single_header') {
-    errors.push(`manifestSource '${String(g.manifestSource)}' must be index_json | single_header`)
+  if (
+    g.manifestSource !== 'index_json' &&
+    g.manifestSource !== 'single_header' &&
+    g.manifestSource !== 'multi_component_index' &&
+    g.manifestSource !== 'declarative_classical'
+  ) {
+    errors.push(`manifestSource '${String(g.manifestSource)}' must be a valid SafeTensorsManifestSource`)
   }
   if (!g.metrics || typeof g.metrics !== 'object') errors.push('metrics must be an object')
   if (!Array.isArray(g.variants)) errors.push('variants must be an array')

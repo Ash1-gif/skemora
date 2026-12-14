@@ -1,6 +1,10 @@
-import { parseConfig, verifySpecAgainstTensors, UnsupportedConfigError, type ArchSpec } from '../../engine/spec'
-import { loadCustomModelBlueprint } from '../../engine/models'
-import { buildStructuralArchSpec } from '../../engine/structural/structuralGraph'
+import type { ArchSpec } from '../../engine/spec'
+import { verifySpecAgainstTensors } from '../../engine/specHelpers'
+import type { SafeTensorsManifest, UnsupportedModelState } from '../../core/ir'
+import { buildDeclarativeClassicalManifest, loadSafeTensorsManifest } from '../../core/safetensors'
+import { resolveFromManifestAsync } from '../../core/resolver'
+import { adaptModelGraphIR, type AdaptedModelView } from '../../renderer'
+import { CATALOG_SEARCH_LIST, lookupCatalogEntry } from '../../catalog'
 import { getLocalCheckpoint } from '../../engine/structural/localCheckpoint'
 import { annotate } from '../../graph/mapping'
 import { fetchInventory, clearTensorCache, type InventoryResult } from '../../graph/tensors'
@@ -12,13 +16,29 @@ import type { WorkspaceState, DetailPreset } from '../../engine/semantic/types'
 // In-memory cache for fast tab-switching and duplicate requests
 const cache = {
   specs: new Map<string, Promise<ArchSpec>>(),
+  adaptedViews: new Map<string, AdaptedModelView>(),
   inventories: new Map<string, Promise<InventoryResult>>(),
 }
 
 export function clearApiCache(): void {
   cache.specs.clear()
+  cache.adaptedViews.clear()
   cache.inventories.clear()
   clearTensorCache()
+}
+
+export function getCachedAdaptedView(modelId: string): AdaptedModelView | null {
+  return cache.adaptedViews.get(modelId) ?? null
+}
+
+export class UnsupportedModelError extends Error {
+  state: UnsupportedModelState
+
+  constructor(state: UnsupportedModelState) {
+    super(state.reason)
+    this.name = 'UnsupportedModelError'
+    this.state = state
+  }
 }
 
 export class HuggingFaceApiError extends Error {
@@ -82,17 +102,40 @@ function classifyCaughtError(err: unknown, modelId: string): Error {
 
 export async function searchModels(query: string, signal?: AbortSignal): Promise<any[]> {
   if (!query.trim()) return []
-  const url = `https://huggingface.co/api/models?search=${encodeURIComponent(query)}&limit=8&full=false`
-  const res = await fetch(url, { signal })
-  if (!res.ok) return []
-  const list = await res.json()
-  return list.map((m: any) => ({
-    id: m.id,
-    author: m.author || (m.id.includes('/') ? m.id.split('/')[0] : ''),
-    pipeline_tag: m.pipeline_tag,
-    downloads: m.downloads,
-    likes: m.likes,
-  }))
+  const qLower = query.trim().toLowerCase()
+  const catalogHits = CATALOG_SEARCH_LIST.filter(
+    e => e.repoId.toLowerCase().includes(qLower) || e.displayName.toLowerCase().includes(qLower)
+  )
+    .slice(0, 5)
+    .map(e => ({
+      id: e.repoId,
+      author: e.repoId.includes('/') ? e.repoId.split('/')[0] : '',
+      pipeline_tag: e.familyId,
+      downloads: 0,
+      likes: 0,
+      curatedBadge: e.tags[0] ?? 'Curated',
+    }))
+
+  try {
+    const url = `https://huggingface.co/api/models?search=${encodeURIComponent(query)}&limit=8&full=false`
+    const res = await fetch(url, { signal })
+    if (!res.ok) return catalogHits
+    const list = await res.json()
+    const apiHits = Array.isArray(list)
+      ? list.map((m: any) => ({
+          id: m.id,
+          author: m.author || (m.id.includes('/') ? m.id.split('/')[0] : ''),
+          pipeline_tag: m.pipeline_tag,
+          downloads: m.downloads,
+          likes: m.likes,
+          curatedBadge: lookupCatalogEntry(m.id)?.tags[0],
+        }))
+      : []
+    const seen = new Set(apiHits.map(x => x.id))
+    return [...apiHits, ...catalogHits.filter(c => !seen.has(c.id))].slice(0, 10)
+  } catch {
+    return catalogHits
+  }
 }
 
 function raceWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -181,8 +224,24 @@ async function tryFetchJson(url: string): Promise<Record<string, any> | null> {
   return null
 }
 
+function manifestFromLocalTensors(modelId: string, tensors: Array<{ name: string; shape: number[] | null; dtype: string | null; shard?: string }>): SafeTensorsManifest {
+  const weightMap: Record<string, string> = {}
+  const tensorMeta: Record<string, { shape: number[]; dtype: string }> = {}
+  for (const t of tensors) {
+    weightMap[t.name] = t.shard || 'local.safetensors'
+    if (t.shape && t.shape.length > 0) {
+      tensorMeta[t.name] = { shape: t.shape, dtype: t.dtype || 'BF16' }
+    }
+  }
+  return {
+    modelId,
+    source: 'single_header',
+    weightMap,
+    ...(Object.keys(tensorMeta).length > 0 ? { tensorMeta } : {}),
+  }
+}
+
 async function resolveArchOrStructural(modelId: string): Promise<ArchSpec> {
-  await loadCustomModelBlueprint(modelId)
   const localBundle = getLocalCheckpoint(modelId)
   if (modelId.startsWith('local/') && !localBundle) {
     throw new HuggingFaceApiError(
@@ -192,10 +251,25 @@ async function resolveArchOrStructural(modelId: string): Promise<ArchSpec> {
     )
   }
   if (localBundle) {
+    if (localBundle.inventory.tensors.length > 0) {
+      const localManifest = manifestFromLocalTensors(modelId, localBundle.inventory.tensors)
+      const modRes = await resolveFromManifestAsync({ repoId: modelId, manifest: localManifest })
+      if (modRes.status === 'resolved') {
+        const adapted = adaptModelGraphIR({
+          graph: modRes.graph,
+          storyboard: modRes.storyboard,
+          topology: modRes.topology,
+          manifest: localManifest,
+        })
+        cache.adaptedViews.set(modelId, adapted)
+        return adapted.spec
+      }
+    }
+    const { parseConfig, UnsupportedConfigError } = await import('../../engine/spec')
+    const { buildStructuralArchSpec } = await import('../../engine/structural/structuralGraph')
     if (localBundle.rawConfig) {
       try {
-        const spec = parseConfig(localBundle.rawConfig, modelId)
-        return spec
+        return parseConfig(localBundle.rawConfig, modelId)
       } catch (err) {
         if (!(err instanceof UnsupportedConfigError)) throw err
       }
@@ -208,6 +282,54 @@ async function resolveArchOrStructural(modelId: string): Promise<ArchSpec> {
     })
   }
 
+  // Primary Modular SafeTensors-First Path:
+  // 1) Declarative Classical ML check from O(1) Catalog Index
+  const catalogEntry = lookupCatalogEntry(modelId)
+  if (catalogEntry?.familyId === 'classical_ml') {
+    const manifest = buildDeclarativeClassicalManifest(modelId, catalogEntry.subFamilyId)
+    const modRes = await resolveFromManifestAsync({ repoId: modelId, manifest })
+    if (modRes.status === 'resolved') {
+      const adapted = adaptModelGraphIR({
+        graph: modRes.graph,
+        storyboard: modRes.storyboard,
+        topology: modRes.topology,
+        manifest,
+      })
+      cache.adaptedViews.set(modelId, adapted)
+      return adapted.spec
+    }
+  }
+
+  // 2) SafeTensors Index / Multi-Subfolder model_index / Single-Shard Header Pipeline
+  try {
+    const manifest = await loadSafeTensorsManifest({ repoId: modelId, maxProbeShards: 3 })
+    if (Object.keys(manifest.weightMap).length > 0) {
+      const modRes = await resolveFromManifestAsync({ repoId: modelId, manifest })
+      if (modRes.status === 'resolved') {
+        const adapted = adaptModelGraphIR({
+          graph: modRes.graph,
+          storyboard: modRes.storyboard,
+          topology: modRes.topology,
+          manifest,
+        })
+        cache.adaptedViews.set(modelId, adapted)
+        return adapted.spec
+      }
+      throw new UnsupportedModelError(modRes)
+    }
+  } catch (err) {
+    if (err instanceof UnsupportedModelError) throw err
+    const msg = err instanceof Error ? err.message : String(err)
+    if (msg.includes('HTTP 401')) throw classifyHttpError(401, modelId)
+    if (msg.includes('HTTP 403')) throw classifyHttpError(403, modelId)
+  }
+
+  // 3) On-demand Legacy Config Fallback (dynamically loaded ONLY for config-only/mocked checkpoints)
+  const [{ parseConfig, UnsupportedConfigError }, { buildStructuralArchSpec }] = await Promise.all([
+    import('../../engine/spec'),
+    import('../../engine/structural/structuralGraph'),
+  ])
+
   const url = `https://huggingface.co/${modelId}/raw/main/config.json`
   const res = await fetch(url)
   let rawJson: Record<string, any> | null = null
@@ -217,7 +339,6 @@ async function resolveArchOrStructural(modelId: string): Promise<ArchSpec> {
     rawJson = await res.json()
   } else {
     configHttpError = classifyHttpError(res.status, modelId)
-    // Immediate fail for auth/forbidden/rate errors; never bypass gated repo access
     if (res.status === 401 || res.status === 403) {
       throw configHttpError
     }
@@ -231,11 +352,9 @@ async function resolveArchOrStructural(modelId: string): Promise<ArchSpec> {
       if (!(err instanceof UnsupportedConfigError)) {
         throw err
       }
-      // Recoverable unsupported config (timm, audio, custom transformers) -> attempt SafeTensors Structural Auto-Discovery
     }
   }
 
-  // Fallback Rung 3: Check Diffusers model_index.json, Sentence-Transformers modules.json, PEFT adapter_config.json, HF Repo API meta, and/or SafeTensors headers
   const shouldProbeManifests = configHttpError?.status === 404 || rawJson == null
   const [repoMetaRaw, modelIndex, modulesRaw, adapterConfig, inv] = await Promise.all([
     shouldProbeManifests ? tryFetchJson(`https://huggingface.co/api/models/${modelId}`) : Promise.resolve(null),
@@ -292,7 +411,6 @@ async function resolveArchOrStructural(modelId: string): Promise<ArchSpec> {
   if (configHttpError && !modelIndex && !modulesJson && !adapterConfig && !rawJson && !pipelineTag && !libraryName) {
     throw configHttpError
   }
-  // Parse cleanly using manifests, repo metadata, or nested config fallback
   return parseConfig(rawJson || {}, modelId, { modelIndex, modulesJson, adapterConfig, pipelineTag, libraryName })
 }
 

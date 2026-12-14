@@ -37,8 +37,20 @@ export default defineConfig({
             const fname = id.split(/[\\/]/).pop() ?? ''
             return fname < 's' ? 'engine-domains-subfamilies-a' : 'engine-domains-subfamilies-b'
           }
+          if (id.includes('/engine/domains/classifier') || id.includes('\\engine\\domains\\classifier') || id.includes('/engine/domains/subfamilyMetadata') || id.includes('\\engine\\domains\\subfamilyMetadata')) {
+            return 'legacy-domains-classifier'
+          }
           if (id.includes('/engine/domains/') || id.includes('\\engine\\domains\\')) {
             return 'engine-domains'
+          }
+          if (id.includes('/src/subfamilies/index') || id.includes('\\src\\subfamilies\\index')) {
+            return 'subfamily-index'
+          }
+          if (id.includes('/src/catalog/index') || id.includes('\\src\\catalog\\index')) {
+            return 'catalog-index'
+          }
+          if (id.includes('/src/core/') || id.includes('\\src\\core\\') || id.includes('/src/traits/') || id.includes('\\src\\traits\\') || id.includes('/src/families/') || id.includes('\\src\\families\\')) {
+            return 'modular-core-engine'
           }
         },
       },

@@ -1,4 +1,5 @@
-import { deltaAt, isLayerMoe, type ArchSpec } from '../../engine/spec'
+import { deltaAt, isLayerMoe } from '../../engine/specHelpers'
+import type { ArchSpec } from '../../engine/spec'
 import { matchTraitInsightForStage } from '../../engine/traits'
 import type { FlowStage, VisionPatchGrid } from '../../engine/semantic/flowSimulation'
 import type { AtlasRole } from './scene3dModels'

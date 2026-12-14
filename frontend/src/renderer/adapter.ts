@@ -13,13 +13,27 @@ import type {
   TensorTopology,
 } from '../core/ir'
 import type { ArchSpec, AttentionKind, ModelModality, MoE } from '../engine/spec'
+import type {
+  ConcreteTopologyEdge,
+  ConcreteTopologyNode,
+  DomainFamilyId,
+  SubfamilyEngineIR,
+  TopologyStageOpKind,
+} from '../engine/domains/types'
 import type { TraitCategory, TraitInsight } from '../engine/traits/types'
 import { computeDiagramLayout } from '../engine/semantic/layout'
 import { renderSemanticDiagram } from '../engine/semantic/render'
 import { buildSemanticTree } from '../engine/semantic/tree'
 import type { DiagramLayout, SemanticNode, WorkspaceState } from '../engine/semantic/types'
+import type { FlowStage } from '../engine/semantic/flowSimulation'
 import type { WalkthroughStep } from '../engine/semantic/walkthroughSteps'
+import type { StageNarration } from '../visualization/diagram/scene3dNarration'
 import type { TensorInfo, TensorRef } from '../graph/types'
+import {
+  storyboardToFlowStages,
+  storyboardToStageNarrations,
+  storyboardToWalkthroughStepsFromIR,
+} from '../core/explainer'
 
 export type ExportRenderMode = 'workspace' | 'preset1' | 'preset2' | 'preset3'
 
@@ -33,9 +47,13 @@ export interface LayerSelectorOption {
 
 export interface AdaptedModelView {
   spec: ArchSpec
+  graph: ModelGraphIR
+  storyboard: StoryboardIR
   tensors: TensorInfo[]
   semanticTree: SemanticNode
   walkthroughSteps: WalkthroughStep[]
+  flowStages: FlowStage[]
+  stageNarrations: StageNarration[]
   layerOptions: LayerSelectorOption[]
   nodeTensorsById: Record<string, ClaimedTensorRef[]>
   computeLayout: (stateOverrides?: Partial<WorkspaceState>) => DiagramLayout
@@ -183,6 +201,173 @@ function mapTraitCategory(slotId: string): TraitCategory {
   if (slotId.includes('ffn')) return 'ffn'
   if (slotId.includes('head')) return 'head'
   return 'attention'
+}
+
+export function modelGraphIRToSubfamilyGraph(ir: ModelGraphIR): SubfamilyEngineIR {
+  const familyId = ir.familyId as DomainFamilyId
+  const childrenByParent = new Map<string, GraphNode[]>()
+  for (const n of ir.nodes) {
+    if (n.parentId) {
+      const list = childrenByParent.get(n.parentId) ?? []
+      list.push(n)
+      childrenByParent.set(n.parentId, list)
+    }
+  }
+
+  const mapRoleToOpKind = (role: GraphNode['role']): TopologyStageOpKind => {
+    switch (role) {
+      case 'embedding':
+      case 'input':
+        return 'embed'
+      case 'attention':
+        return 'attention'
+      case 'mixer':
+        return 'ssm'
+      case 'router':
+        return 'moe'
+      case 'head':
+        return 'head'
+      case 'auxiliary':
+        return 'projector'
+      default:
+        return 'mlp'
+    }
+  }
+
+  // Emit top-level skeleton stages + expanded variant/patch sub-nodes directly for composable 2D/3D layout
+  const topNodes = ir.nodes.filter(n => !n.parentId && n.id !== 'input' && n.id !== 'output')
+  const concreteNodes: ConcreteTopologyNode[] = []
+
+  const expandIntoTopLevel = (n: GraphNode, col: 'left' | 'center' | 'right', repeatCount = 1) => {
+    const subNodes = childrenByParent.get(n.id) ?? []
+    const isPatch = n.id.startsWith('patch.')
+    const column: 'left' | 'center' | 'right' =
+      isPatch || n.role === 'auxiliary' ? 'right' : n.id === 'mm_tower' || n.id === 'mm_projector' ? 'left' : col
+
+    const innerBlocks = subNodes.map(ch => ({
+      idSuffix: ch.id.replace(/[^A-Za-z0-9_]+/g, '_'),
+      label: ch.label.split('(')[0].trim().slice(0, 20),
+      sublabel: ch.sublabel ?? ch.badges?.[0],
+      kind: (ch.role === 'attention'
+        ? 'attn'
+        : ch.role === 'router'
+          ? 'moe'
+          : ch.role === 'norm'
+            ? 'norm'
+            : ch.role === 'mixer'
+              ? 'conv'
+              : ch.role === 'embedding' || ch.role === 'head'
+                ? 'proj'
+                : 'ffn') as 'norm' | 'attn' | 'ffn' | 'moe' | 'conv' | 'proj',
+      shape: ch.tensorOut ?? ch.tensorIn,
+      expandable: true,
+    }))
+
+    const derivedShape =
+      n.tensorOut ??
+      n.tensorIn ??
+      subNodes.find(s => s.tensorOut)?.tensorOut ??
+      subNodes.find(s => s.tensorIn)?.tensorIn ??
+      (ir.metrics.dModel ? `[B, N, ${ir.metrics.dModel}]` : '[B, N, D]')
+
+    const tooltip = typeof n.metadata?.tooltip === 'string' ? n.metadata.tooltip : undefined
+    concreteNodes.push({
+      id: n.id,
+      label: n.label,
+      badge: n.badges?.[0] ?? n.role.toUpperCase(),
+      opKind: mapRoleToOpKind(n.role),
+      column,
+      repeatCount,
+      shapeStr: derivedShape,
+      dimSummary: n.sublabel ?? (n.badges?.join(' · ') || n.role),
+      formula: n.formulaLatex ?? '',
+      summary: [n.sublabel, tooltip, n.badges?.join(', ')].filter(Boolean).join(' — ') || n.label,
+      subModules: subNodes.map(ch => ch.label),
+      tensorPatterns: n.safeTensorPatterns ?? [],
+      previewKind: n.role === 'attention' ? 'bidirectional' : n.role === 'router' ? 'moe' : n.role === 'head' ? 'head' : 'ffn',
+      params: null,
+      verifiedParams: null,
+      paramSource: n.claimedTensors?.some(t => t.shape?.length) ? 'safetensors' : 'partial',
+      innerBlocks: innerBlocks.length > 0 ? innerBlocks : undefined,
+      callout: tooltip ?? (n.badges && n.badges.length > 0 ? n.badges.join(' · ') : undefined),
+    })
+  }
+
+  // Forward topological ordering: stem -> mm_tower -> mm_projector -> backbone variants -> aux_cond -> head -> patch branches
+  const ORDER_RANK: Record<string, number> = {
+    stem: 1,
+    mm_tower: 2,
+    mm_projector: 3,
+    backbone: 4,
+    aux_cond: 5,
+    head: 6,
+  }
+  const orderedTop = [...topNodes].sort((a, b) => (ORDER_RANK[a.id] ?? 7) - (ORDER_RANK[b.id] ?? 7))
+
+  for (const top of orderedTop) {
+    if (top.id === 'backbone') {
+      const variantNodes = childrenByParent.get('backbone') ?? []
+      if (variantNodes.length > 0) {
+        variantNodes.forEach((vn, idx) => {
+          const rep = ir.variants[idx]?.layerIndices.length ?? Math.max(1, ir.metrics.numLayers)
+          const mergedBadges = [...(vn.badges ?? []), ...(top.badges ?? [])]
+          const mergedTooltip = vn.metadata?.tooltip ?? top.metadata?.tooltip
+          const enrichedVn: GraphNode = {
+            ...vn,
+            ...(mergedBadges.length > 0 ? { badges: mergedBadges } : {}),
+            ...(mergedTooltip ? { metadata: { ...(vn.metadata ?? {}), tooltip: mergedTooltip } } : {}),
+          }
+          expandIntoTopLevel(enrichedVn, 'center', rep)
+        })
+        continue
+      }
+    }
+    expandIntoTopLevel(top, 'center', 1)
+  }
+
+  const emittedIds = new Set(concreteNodes.map(c => c.id))
+  const edges: ConcreteTopologyEdge[] = []
+  const remapEndpoint = (id: string): string | null => {
+    if (emittedIds.has(id)) return id
+    if (id === 'backbone') {
+      const v0 = ir.variants[0]?.id
+      if (v0 && emittedIds.has(v0)) return v0
+    }
+    const node = ir.nodes.find(n => n.id === id)
+    if (node?.parentId && emittedIds.has(node.parentId)) return node.parentId
+    return null
+  }
+  for (const e of ir.edges) {
+    const from = remapEndpoint(e.source)
+    const to = remapEndpoint(e.target)
+    if (from && to && from !== to && !edges.some(x => x.from === from && x.to === to)) {
+      edges.push({
+        from,
+        to,
+        label: e.tensorShapeLabel,
+        dashed: e.kind === 'control' || e.kind === 'routing',
+      })
+    }
+  }
+  if (edges.length === 0 && concreteNodes.length > 1) {
+    for (let i = 0; i < concreteNodes.length - 1; i++) {
+      edges.push({ from: concreteNodes[i].id, to: concreteNodes[i + 1].id })
+    }
+  }
+
+  const inNode = ir.nodes.find(n => n.id === 'input')
+  const outNode = ir.nodes.find(n => n.id === 'output')
+  return {
+    domainFamily: familyId,
+    domainLabel: familyId.replace(/_/g, ' '),
+    subfamilyId: ir.subFamilyId,
+    subfamilyTitle: ir.displayName,
+    inputLabel: inNode?.label ?? 'Model Input',
+    outputLabel: outNode?.label ?? 'Model Output',
+    nodes: concreteNodes,
+    edges,
+    customLiveFocus: `${ir.displayName} (${ir.variants.length} variant${ir.variants.length === 1 ? '' : 's'}, ${ir.tensorCoveragePct}% SafeTensors mapped)`,
+  }
 }
 
 export function modelGraphIRToArchSpec(
@@ -347,7 +532,19 @@ export function modelGraphIRToArchSpec(
     vision: null,
     projector: null,
     fusion: null,
+    subfamilyGraph: ir.familyId !== 'text' ? modelGraphIRToSubfamilyGraph(ir) : null,
     atomicTraits,
+    perLayerSchedule:
+      ir.variants.length > 0
+        ? {
+            layerTypes,
+            mlpLayerTypes: ir.variants.map(v => v.slotTraits.ffn ?? 'dense'),
+            headsPerLayer: Array(numLayers).fill(numHeads),
+            kvHeadsPerLayer: Array(numLayers).fill(numKvHeads),
+            mtpLayerTypes: null,
+            hasHeterogeneousSchedule: ir.variants.length > 1,
+          }
+        : null,
     quantization: m.isQuantizedFp8
       ? {
           method: 'FP8 Block Quantization',
@@ -401,7 +598,11 @@ function attachClaimedTensorsToSemanticTree(
 
       const merged: TensorRef[] = []
       const seen = new Set<string>()
+      const extraBadges: string[] = []
+      let tooltip: string | undefined
       for (const irN of matchedIrNodes) {
+        if (irN.badges?.length) extraBadges.push(...irN.badges)
+        if (!tooltip && typeof irN.metadata?.tooltip === 'string') tooltip = irN.metadata.tooltip
         for (const tr of toTensorRefs(irN.claimedTensors)) {
           if (!seen.has(tr.name)) {
             seen.add(tr.name)
@@ -412,68 +613,45 @@ function attachClaimedTensorsToSemanticTree(
       if (merged.length > 0) {
         node.tensors = merged
       }
+      if (extraBadges.length > 0) {
+        node.badge = node.badge ? `${node.badge} · ${extraBadges[0]}` : extraBadges[0]
+        node.details = { ...(node.details ?? {}), patchBadges: extraBadges, ...(tooltip ? { tooltip } : {}) }
+      } else if (tooltip) {
+        node.details = { ...(node.details ?? {}), tooltip }
+      }
     }
     for (const child of node.children ?? []) {
       visit(child)
     }
   }
   visit(tree)
+
+  // Preserve Layer-3 attached branches (e.g. patch.*.head.mtp) or added nodes inside SemanticNode tree
+  const patchNodes = ir.nodes.filter(n => n.id.startsWith('patch.') && !n.parentId?.startsWith('patch.'))
+  if (patchNodes.length > 0) {
+    tree.children = tree.children ?? []
+    for (const pn of patchNodes) {
+      if (tree.children.some(c => c.id === pn.id)) continue
+      tree.children.push({
+        id: pn.id,
+        kind: pn.role === 'head' ? 'lm_head' : 'structural_component',
+        label: pn.label,
+        sublabel: pn.sublabel,
+        badge: pn.badges?.[0],
+        tensors: toTensorRefs(pn.claimedTensors),
+        is_expandable: false,
+        default_detail_level: pn.minPreset,
+        details: {
+          patchBadges: pn.badges ?? [],
+          formula: pn.formulaLatex,
+          ...(typeof pn.metadata?.tooltip === 'string' ? { tooltip: pn.metadata.tooltip } : {}),
+        },
+      })
+    }
+  }
 }
 
-export function storyboardToWalkthroughSteps(
-  ir: ModelGraphIR,
-  storyboard: StoryboardIR,
-  tensorsByName: Map<string, TensorInfo>
-): WalkthroughStep[] {
-  const irNodesById = new Map(ir.nodes.map(n => [n.id, n]))
-
-  return storyboard.beats.map((beat, idx) => {
-    const claimed: WalkthroughStep['tensors'] = []
-    const seen = new Set<string>()
-    for (const fid of beat.focusNodeIds) {
-      const irNode = irNodesById.get(fid)
-      for (const ref of irNode?.claimedTensors ?? []) {
-        if (seen.has(ref.name)) continue
-        seen.add(ref.name)
-        const ti = tensorsByName.get(ref.name)
-        claimed.push({
-          name: ref.name,
-          shape: ref.shape ?? ti?.shape ?? null,
-          dtype: ref.dtype ?? ti?.dtype ?? null,
-          numel: ref.numel ?? ti?.numel ?? null,
-          verified: Boolean(ref.shape ?? ti?.shape),
-        })
-        if (claimed.length >= 10) break
-      }
-    }
-
-    const firstNode = beat.focusNodeIds.length > 0 ? irNodesById.get(beat.focusNodeIds[0]) : undefined
-    const dStr = ir.metrics.dModel ? `[B, S, ${ir.metrics.dModel}]` : '[B, S, D]'
-
-    return {
-      id: beat.id,
-      phase: `Step ${idx + 1}`,
-      title: beat.title,
-      nodeId: beat.focusNodeIds[0],
-      component:
-        ir.familyId === 'vision'
-          ? 'vision'
-          : beat.focusNodeIds.includes('head') || beat.focusNodeIds.includes('output')
-            ? 'head'
-            : beat.focusNodeIds.includes('input')
-              ? 'io'
-              : 'text',
-      summary: beat.narration,
-      formula: beat.formulaLatex ?? firstNode?.formulaLatex ?? '',
-      inputShape: firstNode?.tensorIn ?? dStr,
-      outputShape: firstNode?.tensorOut ?? dStr,
-      pills: beat.contrastTag ? [{ label: beat.contrastTag, role: 'dim' }] : [],
-      tensors: claimed,
-      flopsPerToken: null,
-      kvCacheBytesPerToken: ir.metrics.kvCacheBytesPerToken ?? null,
-    }
-  })
-}
+export const storyboardToWalkthroughSteps = storyboardToWalkthroughStepsFromIR
 
 export function buildLayerSelectorOptions(ir: ModelGraphIR, selectedLayer = 0): LayerSelectorOption[] {
   const options: LayerSelectorOption[] = []
@@ -522,7 +700,9 @@ export function adaptModelGraphIR(
   const semanticTree = buildSemanticTree(spec, tensors, selectedLayer, selectedVisionLayer)
   attachClaimedTensorsToSemanticTree(semanticTree, bundle.graph, tensorsByName)
 
-  const walkthroughSteps = storyboardToWalkthroughSteps(bundle.graph, bundle.storyboard, tensorsByName)
+  const walkthroughSteps = storyboardToWalkthroughStepsFromIR(bundle.graph, bundle.storyboard, tensorsByName)
+  const flowStages = storyboardToFlowStages(bundle.storyboard, bundle.graph)
+  const stageNarrations = storyboardToStageNarrations(bundle.storyboard, bundle.graph)
   const layerOptions = buildLayerSelectorOptions(bundle.graph, selectedLayer)
 
   const nodeTensorsById: Record<string, ClaimedTensorRef[]> = {}
@@ -581,9 +761,13 @@ export function adaptModelGraphIR(
 
   return {
     spec,
+    graph: bundle.graph,
+    storyboard: bundle.storyboard,
     tensors,
     semanticTree,
     walkthroughSteps,
+    flowStages,
+    stageNarrations,
     layerOptions,
     nodeTensorsById,
     computeLayout,

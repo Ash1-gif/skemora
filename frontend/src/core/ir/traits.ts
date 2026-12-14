@@ -17,6 +17,10 @@ export type TraitCategory =
   | 'position'
   | 'heads'
   | 'multimodal'
+  | 'vision_video'
+  | 'audio_signal'
+  | 'graph_spatial'
+  | 'structured_science'
 
 export interface TensorPatternSpec {
   requiredPatterns: string[]
@@ -55,6 +59,7 @@ export interface AtomicTrait {
   claimTensors(tensors: TensorRecord[]): Record<string, TensorRecord>
   buildSubgraph(ctx: TraitContext): SubgraphFragment
   extractMetrics(ctx: TraitContext): TraitInsights
+  computeInsights?(ctx: TraitContext): TraitInsights
   buildExplanationBeats(ctx: TraitContext): ExplanationBeat[]
 }
 
@@ -66,6 +71,10 @@ const VALID_CATEGORIES: ReadonlySet<TraitCategory> = new Set([
   'position',
   'heads',
   'multimodal',
+  'vision_video',
+  'audio_signal',
+  'graph_spatial',
+  'structured_science',
 ])
 
 export function validateAtomicTrait(raw: unknown): ValidationResult<AtomicTrait> {

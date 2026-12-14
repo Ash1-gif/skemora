@@ -28,8 +28,9 @@ function makeNormTrait(spec: {
     },
     extractMetrics(ctx) {
       const n = findFirstTensor(ctx.matchedTensors, /norm|ln_|layernorm|adaln/i)
+      const dModel = n?.shape ? (n.shape.length >= 2 ? n.shape[1] : n.shape[0]) : null
       return {
-        dModel: n?.shape?.[0] ?? null,
+        dModel: dModel ?? null,
         hasBias: Object.values(ctx.matchedTensors).some(t => t.relativeKey.endsWith('.bias')),
         tensorCount: Object.keys(ctx.matchedTensors).length,
       }
@@ -62,13 +63,26 @@ function makeNormTrait(spec: {
       return mkPresetSubgraph(ctx, rootNode, [statOp], [])
     },
     buildExplanationBeats(ctx) {
+      const m = this.extractMetrics(ctx)
+      const highlightTensors = Object.keys(ctx.matchedTensors).slice(0, 4)
       return [
         mkBeat(ctx, 'overview', {
           title: spec.displayName,
+          subtitle: m.dModel ? `Dim ${m.dModel}` : undefined,
           preset: spec.importanceWeight === 3 ? 3 : 2,
           focusNodeIds: [`${ctx.prefix}${ctx.slotId}`],
           formulaLatex: spec.formulaLatex,
-          narration: spec.contrast,
+          narration: `${spec.contrast}${m.dModel ? ` Normalizes across ${m.dModel}-dim vectors (${m.hasBias ? 'gamma + beta' : 'gain-only'}).` : ''}`,
+          ...(spec.importanceWeight >= 2
+            ? {
+                insightCallout:
+                  spec.id === 'norm.qk_norm'
+                    ? 'Clamps Q/K vector magnitudes before dot-product attention so logits never overflow in FP8/BF16.'
+                    : 'Stabilizes activation variance across deep residual stacks without shifting mean.',
+              }
+            : {}),
+          highlightTensors,
+          stageKind: 'norm',
           importance: spec.importanceWeight,
         }),
       ]

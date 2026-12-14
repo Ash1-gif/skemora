@@ -252,9 +252,7 @@ describe('unified interactive diagram viewer test', () => {
       root.render(<StrictMode><App /></StrictMode>)
     })
 
-    await act(async () => {
-      await new Promise(r => setTimeout(r, 25))
-    })
+    await waitForResult(() => (container.querySelectorAll('.slider-pill-btn').length === 3 ? true : null))
 
     // Detail preset slider buttons (1 · Overview, 2 · Modules, 3 · Deep)
     const presetButtons = container.querySelectorAll('.slider-pill-btn')
@@ -483,12 +481,10 @@ describe('unified interactive diagram viewer test', () => {
     await act(async () => {
       root.render(<App />)
     })
-    await act(async () => {
-      await new Promise(r => setTimeout(r, 25))
-    })
-
     // 1. In-diagram search finds collapsed children (q_proj) even in Preset 1 (Overview)
-    const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search architecture components"]')!
+    const searchInput = (await waitForResult(() =>
+      container.querySelector<HTMLInputElement>('input[aria-label="Search architecture components"]')
+    ))!
     await act(async () => {
       setNativeInputValue(searchInput, 'q_proj')
     })
@@ -722,9 +718,7 @@ describe('unified interactive diagram viewer test', () => {
     await act(async () => {
       root.render(<App />)
     })
-    await act(async () => {
-      await new Promise(r => setTimeout(r, 25))
-    })
+    await waitForResult(() => container.querySelector('.modality-pill'))
 
     expect(container.querySelector('.modality-pill')?.textContent).toBe('Vision Encoder')
     expect(container.querySelector('.verif-badge')?.textContent).toBe('Config Estimate')

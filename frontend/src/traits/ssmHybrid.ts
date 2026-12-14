@@ -67,14 +67,21 @@ function makeMixerTrait(cfg: {
       ])
     },
     buildExplanationBeats(ctx) {
+      const m = this.extractMetrics(ctx)
+      const highlightTensors = Object.keys(ctx.matchedTensors).slice(0, 6)
       return [
         mkBeat(ctx, 'overview', {
           title: cfg.displayName,
+          subtitle: m.dModel ? `D=${m.dModel} · O(1) State` : `${highlightTensors.length} state tensors`,
           preset: 3,
+          expandNodeIds: [`${ctx.prefix}${ctx.slotId}`],
           focusNodeIds: [`${ctx.prefix}${ctx.slotId}`],
           formulaLatex: cfg.formulaLatex,
-          narration: `${cfg.summary} Runs in linear O(S) sequence time with constant O(1) decode state vs growing softmax KV caches.`,
+          narration: `${cfg.summary}${m.dModel ? ` Operates on D=${m.dModel} channels` : ''}${m.hasConv1d ? ' with short causal Conv1d gating' : ''} in linear O(S) sequence time with constant O(1) decode memory.`,
+          insightCallout: 'Constant-size recurrent state avoids quadratic attention and growing KV caches at long sequence lengths.',
           contrastTag: 'O(1) Recurrent State',
+          highlightTensors,
+          stageKind: 'ssm_scan',
           importance: cfg.importanceWeight,
         }),
       ]

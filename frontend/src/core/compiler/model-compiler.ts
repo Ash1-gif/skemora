@@ -22,9 +22,10 @@ import type {
   TraitContext,
   CuratedModelRecord,
 } from '../ir'
-import { validateModelGraphIR, validateStoryboardIR } from '../ir'
+import { validateModelGraphIR } from '../ir'
 import { getTrait, inferLayerTraitsFromTensors } from '../../traits'
-import { applyExplanationPatches, applyGraphPatches, applyPreCompilePatches } from './patch-applier'
+import { compileStoryboard } from '../explainer'
+import { applyGraphPatches, applyPreCompilePatches } from './patch-applier'
 
 export interface CompileModelInput {
   modelId: string
@@ -467,42 +468,18 @@ export function compileModelFromManifest(input: CompileModelInput): CompiledMode
     throw new Error(`ModelCompiler emitted invalid ModelGraphIR for '${modelId}': ${graphVal.errors.join('; ')}`)
   }
 
-  // 5. Build linked StoryboardIR and apply curated ExplanationPatchOp[]
-  const macroBeats = family.buildMacroBeats({
+  // 5. Compile strictly validated StoryboardIR via 4-stage StoryboardCompiler
+  const storyboard = compileStoryboard({
     modelId,
+    displayName,
+    family,
+    subFamily,
+    curatedRecord,
     manifest,
     topology,
-    variantCount: layerGroups.length,
+    graph,
+    variantBeats,
   })
-  const rawBeats: ExplanationBeat[] = [
-    ...macroBeats,
-    ...variantBeats,
-    {
-      id: 'macro.output',
-      title: 'Output Projection & Verification Summary',
-      subtitle: `${claimedTensors.length}/${totalCount} tensors mapped (${tensorCoveragePct}%)`,
-      preset: 1,
-      focusNodeIds: ['head', 'output'],
-      narration: `Final normalized hidden states project to ${metrics.vocabSize ? `${metrics.vocabSize.toLocaleString()} output logits` : 'target outputs'}. ${claimedTensors.length} of ${totalCount} SafeTensors keys (${tensorCoveragePct}%) are structurally mapped.`,
-      contrastTag: `${tensorCoveragePct}% Verified`,
-      importance: 2,
-    },
-  ]
-
-  let storyboard: StoryboardIR = {
-    modelId,
-    totalEstimatedSeconds: Math.max(12, rawBeats.length * 6),
-    beats: rawBeats,
-  }
-
-  if (curatedRecord?.explanationPatches && curatedRecord.explanationPatches.length > 0) {
-    storyboard = applyExplanationPatches(storyboard, curatedRecord.explanationPatches)
-  }
-
-  const sbVal = validateStoryboardIR(storyboard)
-  if (!sbVal.ok) {
-    throw new Error(`ModelCompiler emitted invalid StoryboardIR for '${modelId}': ${sbVal.errors.join('; ')}`)
-  }
 
   return { graph, storyboard }
 }

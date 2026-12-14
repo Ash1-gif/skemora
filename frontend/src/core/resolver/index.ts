@@ -1,5 +1,6 @@
 export {
   resolveFromManifest,
+  resolveFromManifestAsync,
   matchSubFamilyFromTopology,
   CURATED_SHOWCASE_MODELS,
   BUILTIN_SUBFAMILY_RECIPES,

@@ -1,4 +1,5 @@
-import { isLayerMoe, usesRope, type ArchSpec, type ModelModality, type VisionSpec } from '../spec'
+import { isLayerMoe, usesRope } from '../specHelpers'
+import type { ArchSpec, ModelModality, VisionSpec } from '../spec'
 import type { DomainClassification, PerLayerSchedule, SubfamilyEngineIR } from '../domains/types'
 
 export type IRTowerKind = 'vision' | 'projector' | 'encoder' | 'decoder' | 'structural'

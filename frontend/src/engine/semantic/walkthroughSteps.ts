@@ -1,4 +1,5 @@
-import { isLayerMoe, type ArchSpec } from '../spec'
+import { isLayerMoe } from '../specHelpers'
+import type { ArchSpec } from '../spec'
 import { buildComposableWalkthroughSteps } from '../domains/composableRenderer'
 import { resolveMaskMode, type MaskMode, type TensorRole } from './tensorScene'
 import type { DetailPreset, DiagramLayout, SemanticNode } from './types'

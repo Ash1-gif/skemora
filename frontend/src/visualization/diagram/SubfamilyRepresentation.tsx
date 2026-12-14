@@ -4,10 +4,10 @@
  * tensor naming patterns, and alias compression without duplicating per-model logic.
  */
 import React, { useMemo } from 'react'
-import { extractSubfamilyCommonTraits } from '../../engine/domains/subfamilyMetadata'
-import { listArchitecturesForSubfamily } from '../../engine/models'
+import { SUBFAMILY_INDEX_BY_ID, resolveCanonicalSubFamilyId } from '../../subfamilies'
+import { CATALOG_SEARCH_LIST } from '../../catalog'
 import { FAMILY_PROFILES } from './FamilyRepresentation'
-import type { DomainClassification } from '../../engine/domains/types'
+import type { DomainClassification, DomainFamilyId } from '../../engine/domains/types'
 
 export interface SubfamilyRepresentationProps {
   subfamilyId: string
@@ -39,14 +39,40 @@ export const SubfamilyRepresentation: React.FC<SubfamilyRepresentationProps> = (
   classification,
   compact = false,
 }) => {
-  const traits = useMemo(
-    () => extractSubfamilyCommonTraits(subfamilyId, classification),
-    [subfamilyId, classification]
-  )
-  const modularArchs = useMemo(() => listArchitecturesForSubfamily(subfamilyId), [subfamilyId])
+  const traits = useMemo(() => {
+    const canonical = resolveCanonicalSubFamilyId(subfamilyId)
+    const entry = SUBFAMILY_INDEX_BY_ID.get(canonical)
+    const domainFamily = (classification?.domainFamily ?? entry?.familyId ?? 'text') as DomainFamilyId
+    const title = entry?.displayName ?? classification?.subfamilyId ?? subfamilyId
+    const stageBadges: Array<{ id: string; label: string; badge: string; opKind: string }> = (
+      entry?.requiredPatterns ?? []
+    ).map((pat, i) => ({
+      id: `${canonical}_p${i}`,
+      label: pat.replace(/\\.|[()[\]?*+^$]/g, '').slice(0, 14) || 'Layer Stage',
+      badge: entry?.familyId ?? domainFamily,
+      opKind: domainFamily === 'text' ? 'attention' : 'mlp',
+    }))
+    const tensorConventions = entry?.requiredPatterns ?? []
+    const sharedMechanisms = [
+      ...(classification?.generativeParadigms ?? []),
+      ...(classification?.trainingObjectives ?? []),
+      ...(classification?.taskHeads ?? []),
+    ]
+    return {
+      subfamilyId: canonical,
+      domainFamily,
+      title,
+      priority: 'P1',
+      aliasCount: tensorConventions.length,
+      stageBadges,
+      tensorConventions,
+      sharedMechanisms,
+    }
+  }, [subfamilyId, classification])
+
   const modularRepoCount = useMemo(
-    () => modularArchs.reduce((acc, a) => acc + a.repos.length, 0),
-    [modularArchs]
+    () => CATALOG_SEARCH_LIST.filter(e => e.subFamilyId === traits.subfamilyId).length,
+    [traits.subfamilyId]
   )
   const profile = FAMILY_PROFILES[traits.domainFamily] ?? FAMILY_PROFILES.text
   const stages = traits.stageBadges.slice(0, 5)
@@ -122,10 +148,9 @@ export const SubfamilyRepresentation: React.FC<SubfamilyRepresentationProps> = (
               <strong>Tensor keys:</strong> <code>{traits.tensorConventions.join(', ')}</code>
             </div>
           )}
-          {modularArchs.length > 0 && (
+          {modularRepoCount > 0 && (
             <div style={{ marginTop: 4, fontSize: 10.5, color: '#475569' }}>
-              <strong>Modular Tier 3:</strong> {modularArchs.length} architecture{modularArchs.length === 1 ? '' : 's'}
-              {modularRepoCount > 0 ? ` covering ${modularRepoCount} verified HF checkpoints` : ''}
+              <strong>Modular Tier 3:</strong> {modularRepoCount} verified HF checkpoint{modularRepoCount === 1 ? '' : 's'}
             </div>
           )}
         </div>

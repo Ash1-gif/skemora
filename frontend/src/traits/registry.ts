@@ -3,13 +3,17 @@
  * Central lookup + deterministic SafeTensors layer trait inference across all 39 traits.
  */
 import type { AtomicTrait, TensorRecord, TraitCategory } from '../core/ir'
+import { AUDIO_SIGNAL_TRAITS } from './audio_signal'
 import { ATTENTION_TRAITS } from './attention'
 import { FFN_TRAITS } from './ffn'
+import { GRAPH_SPATIAL_TRAITS } from './graph_spatial'
 import { HEAD_TRAITS } from './heads'
 import { MULTIMODAL_TRAITS } from './multimodal'
 import { NORM_TRAITS } from './norm'
 import { POSITION_TRAITS } from './position'
 import { SSM_HYBRID_TRAITS } from './ssmHybrid'
+import { STRUCTURED_SCIENCE_TRAITS } from './structured_science'
+import { VISION_VIDEO_TRAITS } from './vision_video'
 
 export const ALL_BUILTIN_TRAITS: AtomicTrait[] = [
   ...ATTENTION_TRAITS,
@@ -19,6 +23,10 @@ export const ALL_BUILTIN_TRAITS: AtomicTrait[] = [
   ...POSITION_TRAITS,
   ...HEAD_TRAITS,
   ...MULTIMODAL_TRAITS,
+  ...VISION_VIDEO_TRAITS,
+  ...AUDIO_SIGNAL_TRAITS,
+  ...GRAPH_SPATIAL_TRAITS,
+  ...STRUCTURED_SCIENCE_TRAITS,
 ]
 
 const REGISTRY = new Map<string, AtomicTrait>(ALL_BUILTIN_TRAITS.map(t => [t.id, t]))
@@ -73,6 +81,18 @@ export function inferLayerTraitsFromTensors(layerTensors: TensorRecord[]): {
     mixerTraitId = 'attn.linear_deltanet'
   } else if (joined.includes('kv_a_proj_with_mqa')) {
     mixerTraitId = 'attn.mla'
+  } else if (joined.includes('conv_module') || joined.includes('depthwise_conv')) {
+    mixerTraitId = 'conformer_block'
+  } else if (joined.includes('temporal_transformer') || joined.includes('motion_modules')) {
+    mixerTraitId = 'spatiotemporal_attn'
+  } else if (joined.includes('transformer_blocks') && (joined.includes('adaln') || joined.includes('norm1.linear'))) {
+    mixerTraitId = 'dit_block'
+  } else if (joined.includes('gcn') || joined.includes('mpnn') || joined.includes('message_pass')) {
+    mixerTraitId = 'gnn_message_passing'
+  } else if (joined.includes('gat') || joined.includes('att_src')) {
+    mixerTraitId = 'graph_attention'
+  } else if (joined.includes('resnets.') || joined.includes('conv_shortcut')) {
+    mixerTraitId = 'resnet_stage'
   } else if (joined.includes('a_log') && (joined.includes('x_proj') || joined.includes('dt_proj'))) {
     mixerTraitId = 'mixer.mamba1'
   } else if (joined.includes('a_log')) {

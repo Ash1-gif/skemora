@@ -4,8 +4,13 @@
  * for each of the 18 Level-1 Domain Families using the project's soft matte visual theme (zero gradients).
  */
 import React from 'react'
-import type { DomainFamilyId } from '../../engine/domains/types'
-import { getDomainFamilyMeta } from '../../engine/domains/classifier'
+import type { DomainFamilyId, DomainFamilyMeta } from '../../engine/domains/types'
+import catalogJson from '../../engine/domains/catalog.json'
+
+const DOMAIN_FAMILIES = (catalogJson as { families: DomainFamilyMeta[] }).families
+function getDomainFamilyMeta(id: DomainFamilyId): DomainFamilyMeta {
+  return DOMAIN_FAMILIES.find(f => f.id === id) ?? DOMAIN_FAMILIES[0]
+}
 
 export interface FamilyRepresentationProps {
   family: DomainFamilyId

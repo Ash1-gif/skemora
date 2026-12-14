@@ -1,4 +1,4 @@
-import { deltaAt, usesRope } from '../spec'
+import { deltaAt, usesRope } from '../specHelpers'
 import { renderTensorScene, type DiagramCamera } from './tensorScene'
 import { SVG, escapeHtml, fmtParams } from '../render/svg'
 import { accentFor, scopeId, stylesheet, pillTint } from '../render/tokens'

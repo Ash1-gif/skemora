@@ -60,13 +60,23 @@ function makeMmTrait(spec: {
       return mkPresetSubgraph(ctx, rootNode, childNodes, [])
     },
     buildExplanationBeats(ctx) {
+      const m = this.extractMetrics(ctx)
+      const rootId = `${ctx.prefix}${ctx.slotId}`
+      const highlightTensors = Object.keys(ctx.matchedTensors).slice(0, 6)
       return [
         mkBeat(ctx, 'overview', {
           title: spec.displayName,
+          subtitle: m.inDim && m.outDim ? `${m.inDim} -> ${m.outDim}` : `${m.tensorCount} tensors`,
           preset: spec.importanceWeight === 3 ? 3 : 2,
-          focusNodeIds: [`${ctx.prefix}${ctx.slotId}`],
+          expandNodeIds: [rootId],
+          focusNodeIds: [rootId],
           formulaLatex: spec.formulaLatex,
-          narration: spec.contrast,
+          narration: `${spec.contrast}${m.inDim && m.outDim ? ` Verifies SafeTensors mapping from width ${m.inDim} into ${m.outDim} across ${m.tensorCount} tensors.` : ''}`,
+          ...(spec.importanceWeight >= 2
+            ? { insightCallout: 'Aligns non-text modality patches/frames into the language backbone token space.' }
+            : {}),
+          highlightTensors,
+          stageKind: 'merger',
           importance: spec.importanceWeight,
         }),
       ]

@@ -21,6 +21,10 @@ export interface ExplanationBeat {
   narration: string
   insightCallout?: string
   contrastTag?: string
+  highlightTensors?: string[]
+  stageKind?: string
+  cameraHint?: { target: [number, number, number]; offset?: [number, number, number] }
+  variantLayerIndex?: number
   importance: 1 | 2 | 3
 }
 
@@ -54,7 +58,8 @@ export function validateExplanationBeat(raw: unknown, idx = 0): ValidationResult
 
 export function validateStoryboardIR(
   raw: unknown,
-  validNodeIds?: ReadonlySet<string>
+  validNodeIds?: ReadonlySet<string>,
+  validEdgeIds?: ReadonlySet<string>
 ): ValidationResult<StoryboardIR> {
   const errors: string[] = []
   if (!raw || typeof raw !== 'object') {
@@ -89,6 +94,13 @@ export function validateStoryboardIR(
         for (const nid of res.value!.expandNodeIds ?? []) {
           if (!validNodeIds.has(nid)) {
             errors.push(`beats[${i}].expandNodeIds references missing node '${nid}'`)
+          }
+        }
+      }
+      if (validEdgeIds) {
+        for (const tr of res.value!.traceEdges ?? []) {
+          if (!validEdgeIds.has(tr.edgeId)) {
+            errors.push(`beats[${i}].traceEdges references missing edge '${tr.edgeId}'`)
           }
         }
       }

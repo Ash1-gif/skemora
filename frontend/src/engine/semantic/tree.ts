@@ -1,7 +1,6 @@
 import { deltaSteps } from './delta'
-import { completeTable, tableAt, deltaAt, deltaParams, usesRope } from '../spec'
+import { completeTable, tableAt, deltaAt, deltaParams, usesRope, isLayerMoe } from '../specHelpers'
 import type { ArchSpec, FusionSpec, ProjectorSpec, VisionSpec, ParamSource } from '../spec'
-import { isLayerMoe } from '../spec'
 import { buildArchitectureIR, type IRTower } from '../ir/architectureIR'
 import type { ModelComponent, TensorInfo, TensorRef } from '../../graph/types'
 import { annotate } from '../../graph/mapping'

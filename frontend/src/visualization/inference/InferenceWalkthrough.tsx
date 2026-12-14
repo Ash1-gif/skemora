@@ -11,6 +11,13 @@ import {
   type FlowStage,
   type ImagePreset,
 } from '../../engine/semantic/flowSimulation'
+import type { ModelGraphIR, StoryboardIR } from '../../core/ir'
+import {
+  storyboardToFlowStages,
+  storyboardToStageNarrations,
+  storyboardToWalkthroughStepsFromIR,
+} from '../../core/explainer'
+import type { TensorInfo } from '../../graph/types'
 import { fmtNum, fmtParams } from '../../shared/model-metadata/types'
 import { CloseIcon, PauseIcon, PlayIcon, ResetIcon, StepBackIcon, StepForwardIcon } from '../../shared/ui/Icons'
 import CustomModelRequestModal from '../diagram/CustomModelRequestModal'
@@ -36,6 +43,13 @@ export interface InferenceWalkthroughProps {
   onPromptChange?: (prompt: string) => void
   imagePreset?: ImagePreset
   onImagePresetChange?: (preset: ImagePreset) => void
+  storyboard?: StoryboardIR | null
+  modelGraph?: ModelGraphIR | null
+  tensors?: TensorInfo[]
+  onActivePresetChange?: (preset: DetailPreset) => void
+  onExpandNodes?: (nodeIds: string[]) => void
+  onHighlightNodes?: (nodeIds: string[]) => void
+  onSelectLayer?: (layerIdx: number) => void
 }
 
 interface TourChapter {
@@ -201,7 +215,11 @@ function StepCard({
           {narration.body.map((para, i) => (
             <p key={i}>{para}</p>
           ))}
-          {narration.analogy && <div className="sc-analogy">{narration.analogy}</div>}
+          {narration.analogy && (
+            <div className="sc-analogy">
+              <strong>Insight:</strong> {narration.analogy}
+            </div>
+          )}
           {spec.domainClassification && (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 8, marginTop: 8 }}>
               <FamilyRepresentation family={spec.domainClassification.domainFamily} compact />
@@ -291,6 +309,13 @@ export default function InferenceWalkthrough({
   onPromptChange,
   imagePreset,
   onImagePresetChange,
+  storyboard = null,
+  modelGraph = null,
+  tensors = [],
+  onActivePresetChange,
+  onExpandNodes,
+  onHighlightNodes,
+  onSelectLayer,
 }: InferenceWalkthroughProps) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [view, setView] = useState<'3d' | 'cards'>('3d')
@@ -310,6 +335,9 @@ export default function InferenceWalkthrough({
   const grid = useMemo(() => (spec?.vision ? buildVisionPatches(spec, localImage) : null), [spec, localImage])
 
   const timeline = useMemo(() => {
+    if (storyboard && modelGraph && storyboard.beats.length > 0) {
+      return storyboardToFlowStages(storyboard, modelGraph)
+    }
     if (!spec) return []
     try {
       return buildFlowTimeline(spec, tree, layout, {
@@ -322,13 +350,16 @@ export default function InferenceWalkthrough({
     } catch {
       return []
     }
-  }, [spec, tree, layout, localPrompt, selectedLayer, selectedVisionLayer, localImage])
+  }, [storyboard, modelGraph, spec, tree, layout, localPrompt, selectedLayer, selectedVisionLayer, localImage])
 
   const narrations = useMemo(() => {
+    if (storyboard && modelGraph && storyboard.beats.length > 0) {
+      return storyboardToStageNarrations(storyboard, modelGraph)
+    }
     if (!spec) return []
     const texts = tokens.map(tk => tk.text)
     return timeline.map(stage => narrateStage(stage, { spec, tokens: texts, grid, layer: selectedLayer, visionLayer: selectedVisionLayer }))
-  }, [timeline, spec, tokens, grid, selectedLayer, selectedVisionLayer])
+  }, [storyboard, modelGraph, timeline, spec, tokens, grid, selectedLayer, selectedVisionLayer])
 
   const chapters = useMemo<TourChapter[]>(() => {
     const out: TourChapter[] = []
@@ -345,6 +376,12 @@ export default function InferenceWalkthrough({
   // Checkpoint evidence (tensor shapes, FLOPs, KV) attached to the timeline step it belongs to.
   const evidence = useMemo(() => {
     const map = new Map<number, WalkthroughStep>()
+    if (storyboard && modelGraph && storyboard.beats.length > 0) {
+      const byName = new Map(tensors.map(t => [t.name, t]))
+      const irSteps = storyboardToWalkthroughStepsFromIR(modelGraph, storyboard, byName)
+      irSteps.forEach((st, i) => map.set(i, st))
+      return map
+    }
     if (!spec) return map
     const steps = getWalkthroughSteps(spec, tree, layout, preset, selectedLayer, selectedVisionLayer)
     for (const st of steps) {
@@ -353,13 +390,30 @@ export default function InferenceWalkthrough({
       if (i >= 0 && !map.has(i)) map.set(i, st)
     }
     return map
-  }, [spec, tree, layout, preset, selectedLayer, selectedVisionLayer, timeline])
+  }, [storyboard, modelGraph, tensors, spec, tree, layout, preset, selectedLayer, selectedVisionLayer, timeline])
 
   const has3d = Boolean(spec && layout && timeline.length > 0)
   const show3d = has3d && view === '3d'
   const total = timeline.length
   const current = Math.min(idx, Math.max(0, total - 1))
   const stage = timeline[current]
+
+  // Sync active StoryboardIR beat with DiagramView preset, expansion, node highlight & layer selector
+  useEffect(() => {
+    if (!storyboard || storyboard.beats.length === 0) return
+    const beat = storyboard.beats[current]
+    if (!beat) return
+    onActivePresetChange?.(beat.preset)
+    if (beat.expandNodeIds && beat.expandNodeIds.length > 0) {
+      onExpandNodes?.(beat.expandNodeIds)
+    }
+    if (beat.focusNodeIds && beat.focusNodeIds.length > 0) {
+      onHighlightNodes?.(beat.focusNodeIds)
+    }
+    if (typeof beat.variantLayerIndex === 'number') {
+      onSelectLayer?.(beat.variantLayerIndex)
+    }
+  }, [current, storyboard, onActivePresetChange, onExpandNodes, onHighlightNodes, onSelectLayer])
 
   useEffect(() => {
     setIdx(i => Math.min(i, Math.max(0, total - 1)))

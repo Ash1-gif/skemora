@@ -1,5 +1,6 @@
 export * from './evidence'
 export * from './primitives'
+export * from './solvers'
 export * from './archetypes'
 export * from './custom/registry'
 export * from './subfamilies/registry'

@@ -5,13 +5,13 @@
  * engines while letting matched Level-0 `ComponentPrimitive`s enrich nodes, stages, steps, and prose.
  */
 import { buildFlowTimeline, type FlowStage, type FlowTimelineOptions, type VisionPatchGrid } from '../../../engine/semantic/flowSimulation'
-import { computeDiagramLayout } from '../../../engine/semantic/layout'
 import { buildSemanticTree } from '../../../engine/semantic/tree'
 import type { DetailPreset, DiagramLayout, SemanticNode, WorkspaceState } from '../../../engine/semantic/types'
 import { getWalkthroughSteps, type WalkthroughStep } from '../../../engine/semantic/walkthroughSteps'
 import type { AtlasLayout, AtlasOptions } from '../../../visualization/diagram/atlas/core'
 import type { ArchSpec } from '../../../engine/spec'
 import { narrateStage, type StageNarration } from '../../../visualization/diagram/scene3dNarration'
+import { getLayoutSolver, solveDiagramLayout, type SolverId } from '../../solvers'
 import type { ArchetypeContext } from '../types'
 
 export type AtlasBuilderFn = (spec: ArchSpec, opts: AtlasOptions) => AtlasLayout
@@ -62,8 +62,29 @@ export function buildPrimitiveEnrichedTree(
   return enrichTreeWithPrimitives(tree, ctx, selectedLayer)
 }
 
+export function computeArchetypeSolverLayout(
+  solverId: SolverId,
+  tree: SemanticNode,
+  ctx: ArchetypeContext,
+  state: WorkspaceState
+): DiagramLayout {
+  return getLayoutSolver(solverId).solve({
+    root: tree,
+    spec: ctx.fusedSpec,
+    state,
+    schedule: ctx.evidence.schedule,
+    archetypeId: ctx.detection.archetypeId,
+  })
+}
+
 export function computeNativeLayout(tree: SemanticNode, ctx: ArchetypeContext, state: WorkspaceState): DiagramLayout {
-  return computeDiagramLayout(tree, ctx.fusedSpec, state)
+  return solveDiagramLayout({
+    root: tree,
+    spec: ctx.fusedSpec,
+    state,
+    schedule: ctx.evidence.schedule,
+    archetypeId: ctx.detection.archetypeId,
+  })
 }
 
 export function buildSpecAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasLayout {

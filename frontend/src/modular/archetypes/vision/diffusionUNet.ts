@@ -9,18 +9,19 @@ import {
   buildPrimitiveEnrichedSteps,
   buildPrimitiveEnrichedTimeline,
   buildPrimitiveEnrichedTree,
-  computeNativeLayout,
+  computeArchetypeSolverLayout,
   narratePrimitiveEnrichedStage,
 } from '../llm/shared'
 
 export const DIFFUSION_UNET_ARCHETYPE: ArchetypeEngine = {
   id: 'diffusion_unet',
   displayName: 'Latent U-Net Diffusion (Down-ResNet -> Bottleneck -> Skip Up-Decoder -> VAE)',
+  solverId: 'hourglass',
   matches(detection) {
     return detection.archetypeId === 'diffusion_unet'
   },
   buildSemanticTree: buildPrimitiveEnrichedTree,
-  computeLayout: computeNativeLayout,
+  computeLayout: (tree, ctx, state) => computeArchetypeSolverLayout('hourglass', tree, ctx, state),
   buildAtlas: buildNativeAtlas,
   buildFlowTimeline: buildPrimitiveEnrichedTimeline,
   getWalkthroughSteps: buildPrimitiveEnrichedSteps,

@@ -14,6 +14,7 @@ export {
   layoutProjectorInternals,
   makeLayouted,
   measureBlockWithPorts,
+  mountDeclarativeSideBranches,
   pushMagnifiedInset,
   railRouteToEdge,
   railRouteToSkipRail,

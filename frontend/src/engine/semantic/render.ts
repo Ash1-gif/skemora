@@ -272,19 +272,35 @@ export function renderSemanticDiagram(
     g.arrow(rail.railX - cr, rail.endY, rail.endCx, rail.endY)
   }
 
-  // Render Orthogonal Skip Connections cleanly outside container blocks & braces
+  // Render Orthogonal Skip Connections & Right-Side Branch Rails cleanly
   if (layout.skipRails && !state.focusedNodeId) {
     for (const sk of layout.skipRails) {
-      const signY = sk.toY < sk.fromY ? -1 : 1
-      const dx = Math.abs(sk.railX - sk.fromX)
+      const goesRight = sk.toX > sk.railX
       const dy = Math.abs(sk.toY - sk.fromY)
-      const cr = Math.min(14, dx * 0.35, dy * 0.25)
-      g.path(
-        `M ${sk.fromX} ${sk.fromY} L ${sk.railX - cr} ${sk.fromY} Q ${sk.railX} ${sk.fromY} ${sk.railX} ${sk.fromY + signY * cr} L ${sk.railX} ${sk.toY - signY * cr} Q ${sk.railX} ${sk.toY} ${sk.railX - cr} ${sk.toY} L ${sk.toX + 10} ${sk.toY}`,
-        'flow-dashed'
-      )
-      g.arrow(sk.toX + 10, sk.toY, sk.toX, sk.toY, 'flow-dashed', 10)
-      if (sk.label) {
+      if (goesRight && dy < 6) {
+        g.path(`M ${sk.fromX} ${sk.fromY} L ${sk.toX - 10} ${sk.toY}`, 'flow-dashed')
+        g.arrow(sk.toX - 10, sk.toY, sk.toX, sk.toY, 'flow-dashed', 10)
+      } else if (goesRight) {
+        const signY = sk.toY < sk.fromY ? -1 : 1
+        const dxIn = Math.abs(sk.railX - sk.fromX)
+        const dxOut = Math.abs(sk.toX - sk.railX)
+        const cr = Math.min(12, dxIn * 0.35, dxOut * 0.35, dy * 0.25)
+        g.path(
+          `M ${sk.fromX} ${sk.fromY} L ${sk.railX - cr} ${sk.fromY} Q ${sk.railX} ${sk.fromY} ${sk.railX} ${sk.fromY + signY * cr} L ${sk.railX} ${sk.toY - signY * cr} Q ${sk.railX} ${sk.toY} ${sk.railX + cr} ${sk.toY} L ${sk.toX - 10} ${sk.toY}`,
+          'flow-dashed'
+        )
+        g.arrow(sk.toX - 10, sk.toY, sk.toX, sk.toY, 'flow-dashed', 10)
+      } else {
+        const signY = sk.toY < sk.fromY ? -1 : 1
+        const dx = Math.abs(sk.railX - sk.fromX)
+        const cr = Math.min(14, dx * 0.35, dy * 0.25)
+        g.path(
+          `M ${sk.fromX} ${sk.fromY} L ${sk.railX - cr} ${sk.fromY} Q ${sk.railX} ${sk.fromY} ${sk.railX} ${sk.fromY + signY * cr} L ${sk.railX} ${sk.toY - signY * cr} Q ${sk.railX} ${sk.toY} ${sk.railX - cr} ${sk.toY} L ${sk.toX + 10} ${sk.toY}`,
+          'flow-dashed'
+        )
+        g.arrow(sk.toX + 10, sk.toY, sk.toX, sk.toY, 'flow-dashed', 10)
+      }
+      if (sk.label && (!goesRight || dy >= 24)) {
         const midY = (sk.fromY + sk.toY) / 2
         const lblW = Math.max(42, textWidth(sk.label, 11, true) + 14)
         g.rect(sk.railX - lblW / 2, midY - 11, lblW, 22, 6, 'pill')

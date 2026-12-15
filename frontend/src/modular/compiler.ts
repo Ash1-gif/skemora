@@ -19,17 +19,56 @@ import type { AtlasOptions } from '../visualization/diagram/atlas/core'
 import { narrateStage } from '../visualization/diagram/scene3dNarration'
 import './primitives'
 import './archetypes'
+import './grammar'
 import { buildSpecAtlas } from './archetypes/llm/shared'
 import { resolveArchetypeForEvidence } from './archetypes/registry'
 import type { ArchetypeContext } from './archetypes/types'
 import { applyCustomShowcaseToSpec, resolveShowcaseSync } from './custom/registry'
 import { detectArchitectureFromEvidence } from './evidence/classifier'
 import type { CompiledModelScene, ExportRenderMode, ModelEvidence } from './evidence/types'
+import { collectDeclarativeBranches, matchDeclarativeArchitecture } from './grammar'
 import { resolveMatchingPrimitives } from './primitives/registry'
 import { computeVaeDownsampleFactor } from './primitives/generative'
 import { solveDiagramLayout } from './solvers'
 import { compileBlockGraph } from './graph'
-import { deriveChoreographyForTimeline } from './choreography'
+import { buildDataProbe, directChoreography, directFlowTimeline } from './choreography'
+
+function synthesizeDay0TransformerConfig(evidence: ModelEvidence): Record<string, any> | null {
+  const alg = evidence.algebra
+  if (
+    evidence.schedule.layerCount <= 0 ||
+    !alg.hiddenSize ||
+    alg.hiddenSize <= 0 ||
+    alg.numLayers <= 0 ||
+    (!alg.numAttentionHeads && !alg.intermediateSize && !alg.inferredMla)
+  ) {
+    return null
+  }
+  const hasSsm = evidence.schedule.allTensors.some(t => /(?:linear_attn|ssm|mamba|rwkv)/i.test(t.key))
+  const modelType = alg.inferredMla
+    ? 'deepseek_v3'
+    : hasSsm
+      ? 'qwen3_next'
+      : alg.routedExperts && alg.routedExperts > 1
+        ? 'mixtral'
+        : 'llama'
+  return {
+    model_type: modelType,
+    hidden_size: alg.hiddenSize,
+    num_hidden_layers: alg.numLayers,
+    ...(alg.numAttentionHeads ? { num_attention_heads: alg.numAttentionHeads } : {}),
+    ...(alg.numKvHeads ? { num_key_value_heads: alg.numKvHeads } : {}),
+    ...(alg.headDim ? { head_dim: alg.headDim } : {}),
+    ...(alg.intermediateSize ? { intermediate_size: alg.intermediateSize } : {}),
+    vocab_size: alg.vocabSize ?? 32000,
+    ...(alg.mlpGated ? { hidden_act: 'silu' } : {}),
+    ...(alg.routedExperts && alg.routedExperts > 1
+      ? { num_local_experts: alg.routedExperts, num_experts_per_tok: alg.topK ?? 2 }
+      : {}),
+    ...(alg.kvLoraRank ? { kv_lora_rank: alg.kvLoraRank } : {}),
+    ...(alg.qLoraRank ? { q_lora_rank: alg.qLoraRank } : {}),
+  }
+}
 
 function resolveEffectiveRawConfig(evidence: ModelEvidence): Record<string, any> | null {
   if (evidence.rawConfig) return evidence.rawConfig
@@ -48,7 +87,7 @@ function resolveEffectiveRawConfig(evidence: ModelEvidence): Record<string, any>
   if (evidence.subConfigs.unet) return evidence.subConfigs.unet
   if (evidence.subConfigs.text_config) return evidence.subConfigs.text_config
   if (evidence.subConfigs.vision_config) return evidence.subConfigs.vision_config
-  return null
+  return synthesizeDay0TransformerConfig(evidence)
 }
 
 /**
@@ -176,7 +215,17 @@ export function compileModelScene(evidence: ModelEvidence): CompiledModelScene {
       if (!(err instanceof UnsupportedConfigError)) {
         throw err
       }
-      if (tensors.length > 0) {
+      const day0Cfg = tensors.length > 0 ? synthesizeDay0TransformerConfig(evidence) : null
+      if (day0Cfg) {
+        rawSpec = parseConfig(day0Cfg, evidence.repoId, {
+          modelIndex: evidence.modelIndex,
+          modulesJson: evidence.modulesJson,
+          adapterConfig: evidence.adapterConfig,
+          tensors,
+          pipelineTag: evidence.repoMeta?.pipelineTag ?? null,
+          libraryName: evidence.repoMeta?.libraryName ?? null,
+        })
+      } else if (tensors.length > 0) {
         rawSpec = buildStructuralArchSpec(evidence.repoId, tensors, {
           rawConfig: effectiveCfg,
           modelIndex: evidence.modelIndex,
@@ -215,6 +264,7 @@ export function compileModelScene(evidence: ModelEvidence): CompiledModelScene {
 
   const initialFusedSpec = fusePhysicalEvidenceIntoSpec(rawSpec, evidence)
   const showcase = resolveShowcaseSync(evidence.repoId)
+  const declarativeSpec = matchDeclarativeArchitecture(evidence)
   const isStructuralFallback = rawSpec.modality === 'structural'
   const primitives = resolveMatchingPrimitives(evidence, initialFusedSpec)
   const archetype = isStructuralFallback ? undefined : resolveArchetypeForEvidence(evidence, detection)
@@ -227,7 +277,10 @@ export function compileModelScene(evidence: ModelEvidence): CompiledModelScene {
     primitives,
   }
   const archRefined = archetype?.refineSpec ? archetype.refineSpec(preCtx) : initialFusedSpec
-  const archSpec = applyCustomShowcaseToSpec(archRefined, showcase, preCtx)
+  const withShowcase = applyCustomShowcaseToSpec(archRefined, showcase, preCtx)
+  const mergedBranches = collectDeclarativeBranches(declarativeSpec, withShowcase.side_branches)
+  const archSpec: ArchSpec =
+    mergedBranches.length > 0 ? { ...withShowcase, side_branches: mergedBranches } : withShowcase
   const ctx: ArchetypeContext = {
     ...preCtx,
     fusedSpec: archSpec,
@@ -305,6 +358,8 @@ export function compileModelScene(evidence: ModelEvidence): CompiledModelScene {
     return archetype ? archetype.buildAtlas(ctx, atlasOpts) : buildSpecAtlas(archSpec, atlasOpts)
   }
 
+  const highlightBlockIds = declarativeSpec?.storyOverrides?.highlightBlockIds ?? []
+
   const buildTimeline = (opts: FlowTimelineOptions) => {
     const tree = buildSemanticTreeForLayer(opts.selectedLayer, opts.selectedVisionLayer)
     const state: WorkspaceState = {
@@ -318,9 +373,10 @@ export function compileModelScene(evidence: ModelEvidence): CompiledModelScene {
       focusedNodeId: null,
     }
     const layout = computeLayout(state)
-    return archetype
+    const rawStages = archetype
       ? archetype.buildFlowTimeline(ctx, tree, layout, opts)
       : buildFlowTimeline(archSpec, tree, layout, opts)
+    return directFlowTimeline(rawStages, archSpec, highlightBlockIds)
   }
 
   const getSteps = (preset: DetailPreset, selectedLayer: number, selectedVisionLayer: number) => {
@@ -374,7 +430,29 @@ export function compileModelScene(evidence: ModelEvidence): CompiledModelScene {
   }
 
   const buildChoreography = (opts: FlowTimelineOptions) =>
-    deriveChoreographyForTimeline(buildTimeline(opts), blockGraph)
+    directChoreography({
+      stages: buildTimeline(opts),
+      blockGraph,
+      spec: archSpec,
+      highlightBlockIds,
+    }).steps
+
+  const buildDataProbeForScene = (opts?: Partial<FlowTimelineOptions>) => {
+    const timeline = buildTimeline({
+      prompt: opts?.prompt ?? 'The capital of France is',
+      preset: opts?.preset ?? 2,
+      selectedLayer: opts?.selectedLayer ?? 0,
+      selectedVisionLayer: opts?.selectedVisionLayer ?? 0,
+      imagePreset: opts?.imagePreset,
+    })
+    return buildDataProbe(archSpec, timeline, blockGraph)
+  }
+
+  let cachedDefaultProbe: ReturnType<typeof buildDataProbe> | null = null
+  const getDefaultDataProbe = () => {
+    if (!cachedDefaultProbe) cachedDefaultProbe = buildDataProbeForScene()
+    return cachedDefaultProbe
+  }
 
   return {
     modelId: evidence.repoId,
@@ -390,19 +468,33 @@ export function compileModelScene(evidence: ModelEvidence): CompiledModelScene {
     buildAtlas,
     buildFlowTimeline: buildTimeline,
     buildChoreography,
+    get dataProbe() {
+      return getDefaultDataProbe()
+    },
+    buildDataProbe: buildDataProbeForScene,
     getWalkthroughSteps: getSteps,
     narrateStage: (stage, narrCtx) => {
       const base = archetype
         ? archetype.narrateStage(ctx, stage, narrCtx)
         : narrateStage(stage, { spec: archSpec, ...narrCtx })
+      const declOv = declarativeSpec?.storyOverrides?.stageNarrations?.[stage.id]
       const ov =
         showcase?.narrationOverrides?.[stage.id] ??
         Object.entries(showcase?.narrationOverrides ?? {}).find(([k]) => stage.id.startsWith(k))?.[1]
-      if (!ov) return base
+      const merged = declOv
+        ? {
+            ...base,
+            ...(declOv.chapter ? { chapter: declOv.chapter } : {}),
+            ...(declOv.headline ? { headline: declOv.headline } : {}),
+            ...(declOv.body ? { body: declOv.body } : {}),
+            ...(declOv.analogy ? { analogy: declOv.analogy } : {}),
+          }
+        : base
+      if (!ov) return merged
       return {
-        ...base,
+        ...merged,
         ...(ov.headline ? { headline: ov.headline } : {}),
-        ...(ov.summary ? { body: [ov.summary, ...base.body.slice(1)] } : {}),
+        ...(ov.summary ? { body: [ov.summary, ...merged.body.slice(1)] } : {}),
         ...(ov.formula ? { formula: ov.formula } : {}),
         ...(ov.analogy ? { analogy: ov.analogy } : {}),
       }

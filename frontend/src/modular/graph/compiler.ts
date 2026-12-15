@@ -1427,6 +1427,7 @@ export function compileBlockGraph(
     domainClassification: detection.classification ?? spec.domainClassification ?? null,
     subfamilyGraph: spec.subfamilyGraph ?? null,
     perLayerSchedule: detection.perLayerSchedule ?? spec.perLayerSchedule ?? null,
+    ...(spec.side_branches?.length ? { sideBranches: spec.side_branches } : {}),
   }
 }
 

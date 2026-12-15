@@ -21,7 +21,7 @@ export interface MeasuredBlock {
   ports: Record<string, NamedPort>
 }
 
-export type RailKind = 'residual' | 'skip' | 'bridge' | 'conditioning'
+export type RailKind = 'residual' | 'skip' | 'bridge' | 'conditioning' | 'branch'
 
 export interface RailRoute {
   kind: RailKind

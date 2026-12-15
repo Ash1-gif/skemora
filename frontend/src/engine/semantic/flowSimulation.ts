@@ -750,7 +750,8 @@ export function buildFlowTimeline(
   }
 
   if (spec.subfamilyGraph) {
-    return buildComposableFlowTimeline(spec, preset)
+    const compStages = buildComposableFlowTimeline(spec, preset)
+    return appendSideBranchStages(compStages, spec)
   }
 
   let visionStages: RawFlowStage[] = []
@@ -984,12 +985,37 @@ export function buildFlowTimeline(
 
   allStages = insertLayerStackStages(allStages, spec, L, Lv, resolver)
 
-  return allStages
+  const finalStages = allStages
     .filter(stage => stage.minPreset <= preset)
     .map(stage => ({
       ...stage,
       animationKind: resolveAnimationKind(stage),
     }))
+  return appendSideBranchStages(finalStages, spec)
+}
+
+function appendSideBranchStages(stages: FlowStage[], spec: ArchSpec): FlowStage[] {
+  const branches = spec.side_branches
+  if (!branches || branches.length === 0) return stages
+  const out = [...stages]
+  for (const br of branches) {
+    const id = `branch_${br.id}`
+    if (out.some(s => s.id === id)) continue
+    out.push({
+      id,
+      title: br.label,
+      subtitle: br.sublabel ?? br.narration ?? `Declarative side branch (${br.attachTo})`,
+      formula: `${br.badge ?? br.id}(H_${br.attachTo})`,
+      role: 'adapter',
+      animationKind: 'merger',
+      targetNodeIds: [id],
+      edgeFlowFromIds: br.attachTo === 'stem' ? ['embed_tokens'] : ['final_norm'],
+      edgeFlowToIds: [],
+      tensorShape: `[1, S, ${spec.hidden_size || 768}]`,
+      minPreset: 1,
+    })
+  }
+  return out
 }
 
 /**

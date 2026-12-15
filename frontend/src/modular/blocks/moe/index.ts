@@ -24,7 +24,7 @@ export const moeBlock: BlockPlugin<MoeDetectedSpec> = {
     in: ['normed_hidden_states'],
     out: ['ffn_output'],
   },
-  noveltyScore: 2,
+  noveltyScore: 3,
   motionPrimitives: ['route_topk', 'residual_add'],
   detect: detectMoe,
   build2D: buildMoe2D,

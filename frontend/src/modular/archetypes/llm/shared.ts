@@ -11,7 +11,7 @@ import { getWalkthroughSteps, type WalkthroughStep } from '../../../engine/seman
 import type { AtlasLayout, AtlasOptions } from '../../../visualization/diagram/atlas/core'
 import type { ArchSpec } from '../../../engine/spec'
 import { narrateStage, type StageNarration } from '../../../visualization/diagram/scene3dNarration'
-import { getLayoutSolver, solveDiagramLayout, type SolverId } from '../../solvers'
+import { getLayoutSolver, mountDeclarativeSideBranches, solveDiagramLayout, type SolverId } from '../../solvers'
 import type { ArchetypeContext } from '../types'
 
 export type AtlasBuilderFn = (spec: ArchSpec, opts: AtlasOptions) => AtlasLayout
@@ -68,13 +68,14 @@ export function computeArchetypeSolverLayout(
   ctx: ArchetypeContext,
   state: WorkspaceState
 ): DiagramLayout {
-  return getLayoutSolver(solverId).solve({
+  const base = getLayoutSolver(solverId).solve({
     root: tree,
     spec: ctx.fusedSpec,
     state,
     schedule: ctx.evidence.schedule,
     archetypeId: ctx.detection.archetypeId,
   })
+  return mountDeclarativeSideBranches(base, ctx.fusedSpec, state)
 }
 
 export function computeNativeLayout(tree: SemanticNode, ctx: ArchetypeContext, state: WorkspaceState): DiagramLayout {

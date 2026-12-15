@@ -270,6 +270,17 @@ function numVal(obj: Record<string, any> | null | undefined, ...keys: string[]):
   return undefined
 }
 
+function inferStandardHeadDim(hiddenSize: number, kvProjDim: number): number | undefined {
+  for (const cand of [128, 64, 96, 256, 80, 48, 32]) {
+    if (hiddenSize % cand === 0 && kvProjDim % cand === 0) return cand
+  }
+  const minVal = Math.min(hiddenSize, kvProjDim)
+  for (let d = Math.min(256, minVal); d >= 16; d -= 8) {
+    if (hiddenSize % d === 0 && kvProjDim % d === 0) return d
+  }
+  return undefined
+}
+
 export function computeShapeAlgebra(input: {
   rawConfig: Record<string, any> | null
   subConfigs: Record<string, Record<string, any>>
@@ -279,33 +290,78 @@ export function computeShapeAlgebra(input: {
   const { rawConfig, subConfigs, schedule, tensorMeta } = input
   const textCfg = rawConfig?.text_config ?? rawConfig?.llm_config ?? subConfigs.transformer ?? rawConfig ?? {}
 
-  const findShape = (re: RegExp): number[] | undefined => {
+  const findShape = (re: RegExp, excludeVision = true): number[] | undefined => {
     for (const [k, v] of Object.entries(tensorMeta)) {
+      if (excludeVision && /^(?:visual|vision_model|vision_tower|model\.visual|audio_tower)\./i.test(k)) {
+        continue
+      }
       if (v.shape?.length && re.test(k)) return v.shape
     }
     return undefined
   }
 
-  const embedShape = findShape(/(?:^|\.)(?:embed_tokens|word_embeddings|wte|shared)\.weight$/i)
-  const qShape = findShape(/(?:^|\.)(?:self_attn\.q_proj|SelfAttention\.q)\.weight$/i)
-  const kShape = findShape(/(?:^|\.)(?:self_attn\.k_proj|SelfAttention\.k)\.weight$/i)
-  const qkvFusedShape = findShape(/(?:^|\.)(?:self_attn\.(?:qkv_proj|W_pack)|c_attn)\.weight$/i)
-  const qNormShape = findShape(/(?:^|\.)(?:q_norm|q_layernorm)\.weight$/i)
-  const gateShape = findShape(/(?:^|\.)(?:mlp\.(?:gate_proj|w1)|DenseReluDense\.wi(?:_0)?)\.weight$/i)
-  const gateUpFusedShape = findShape(/(?:^|\.)mlp\.gate_up_proj\.weight$/i)
-  const moeGateShape = findShape(/(?:^|\.)(?:experts\.\d+\.(?:gate_proj|w1))\.weight$/i)
-  const sharedGateShape = findShape(/(?:^|\.)shared_experts?\.(?:gate_proj|w1)\.weight$/i)
-  const kvAShape = findShape(/(?:^|\.)kv_a_proj_with_mqa\.weight$/i)
-  const qAShape = findShape(/(?:^|\.)q_a_proj\.weight$/i)
+  const embedShape = findShape(/(?:^|\.)(?:embed_tokens|word_embeddings|wte|tok_embeddings|shared)(?:\.weight)?$/i, false)
+  const qShape = findShape(/(?:^|\.)(?:(?:self_attn|attn|attention)\.(?:q_proj|wq)|SelfAttention\.q)(?:\.weight)?$/i)
+  const kShape = findShape(/(?:^|\.)(?:(?:self_attn|attn|attention)\.(?:k_proj|wk)|SelfAttention\.k)(?:\.weight)?$/i)
+  const qkvFusedShape = findShape(
+    /(?:^|\.)(?:(?:self_attn|attn|attention)\.(?:qkv_proj|wqkv|qkv|W_pack|query_key_value)|wqkv|c_attn)(?:\.weight)?$/i,
+  )
+  const oProjShape = findShape(
+    /(?:^|\.)(?:(?:self_attn|attn|attention)\.(?:o_proj|wo|out_proj|dense)|c_proj)(?:\.weight)?$/i,
+  )
+  const qNormShape = findShape(/(?:^|\.)(?:q_norm|q_layernorm)(?:\.weight)?$/i)
+  const norm1DShape = findShape(/(?:^|\.)(?:input_layernorm|post_attention_layernorm|ln_1|ln_2|norm|rms_norm)(?:\.weight)?$/i)
+  const gateShape = findShape(
+    /(?:^|\.)(?:(?:mlp|ffn|feed_forward)\.(?:gate_proj|w1)|DenseReluDense\.wi(?:_0)?)(?:\.weight)?$/i,
+  )
+  const gateUpFusedShape = findShape(
+    /(?:^|\.)(?:(?:mlp|ffn|feed_forward)\.(?:gate_up_proj|w13|w_gate_up|fc_in|gate_up)|w13|gate_up_proj)(?:\.weight)?$/i,
+  )
+  const downShape = findShape(
+    /(?:^|\.)(?:(?:mlp|ffn|feed_forward)\.(?:down_proj|w2|fc2|fc_out)|w2|down_proj)(?:\.weight)?$/i,
+  )
+  const moeGateShape = findShape(/(?:^|\.)(?:experts|routed_experts)\.\d+\.(?:gate_proj|w1|gate_up_proj)(?:\.weight)?$/i)
+  const stackedExpertShape = findShape(/(?:^|\.)(?:experts|routed_experts)(?:\.(?:gate_up_proj|w1|w13|down_proj|w2))?(?:\.weight)?$/i)
+  const sharedGateShape = findShape(/(?:^|\.)shared_experts?\.(?:gate_proj|w1)(?:\.weight)?$/i)
+  const kvAShape = findShape(/(?:^|\.)(?:kv_a_proj_with_mqa|kv_a_proj|wkv_a)(?:\.weight)?$/i)
+  const qAShape = findShape(/(?:^|\.)(?:q_a_proj|wq_a)(?:\.weight)?$/i)
 
   const cfgHidden = numVal(textCfg, 'hidden_size', 'd_model', 'n_embd')
-  const stHidden = embedShape && embedShape.length >= 2 ? embedShape[1] : undefined
-  const hiddenSize = stHidden ?? cfgHidden
-  const hiddenProvenance: ProvenanceTag | undefined = stHidden
+  const anyLayer2DInDim = Object.entries(tensorMeta).find(
+    ([k, v]) =>
+      !/^(?:visual|vision_model|vision_tower|model\.visual|audio_tower)\./i.test(k) &&
+      /(?:attn|attention|mlp|ffn|linear|mixer)/i.test(k) &&
+      v.shape?.length === 2 &&
+      v.shape[1] >= 128 &&
+      v.shape[0] >= 128 &&
+      Math.max(v.shape[0], v.shape[1]) >= 256,
+  )?.[1]?.shape[1]
+  const stHiddenFromLayers =
+    (embedShape && embedShape.length >= 2 ? embedShape[1] : undefined) ??
+    (norm1DShape && norm1DShape.length === 1 && norm1DShape[0] >= 64 ? norm1DShape[0] : undefined) ??
+    (oProjShape && oProjShape.length === 2 ? oProjShape[0] : undefined) ??
+    (downShape && downShape.length === 2 ? downShape[0] : undefined) ??
+    (qkvFusedShape && qkvFusedShape.length === 2 ? qkvFusedShape[1] : undefined) ??
+    (gateUpFusedShape && gateUpFusedShape.length === 2 ? gateUpFusedShape[1] : undefined) ??
+    (stackedExpertShape && stackedExpertShape.length === 3 ? stackedExpertShape[2] : undefined) ??
+    anyLayer2DInDim
+  const hiddenSize = cfgHidden ?? stHiddenFromLayers
+  const hiddenProvenance: ProvenanceTag | undefined = stHiddenFromLayers
+    ? cfgHidden
+      ? 'config_json'
+      : 'verified_safetensors'
+    : cfgHidden
+      ? 'config_json'
+      : undefined
+  // Prefer verified SafeTensors hidden size when both agree or config omitted it
+  const resolvedHiddenSize = stHiddenFromLayers ?? cfgHidden
+  const resolvedHiddenProv: ProvenanceTag | undefined = stHiddenFromLayers
     ? 'verified_safetensors'
     : cfgHidden
       ? 'config_json'
       : undefined
+  void hiddenSize
+  void hiddenProvenance
 
   const cfgVocab = numVal(textCfg, 'vocab_size')
   const stVocab = embedShape && embedShape.length >= 2 ? embedShape[0] : undefined
@@ -321,11 +377,37 @@ export function computeShapeAlgebra(input: {
   const numLayersProvenance: ProvenanceTag =
     schedule.layerCount > 0 ? 'verified_safetensors' : cfgLayers ? 'config_json' : 'inferred'
 
+  // Fused QKV geometry algebra ([3*D, D] -> MHA; [Q + 2*KV, D] -> GQA / MQA)
+  let fusedQDim: number | undefined
+  let fusedKvDim: number | undefined
+  if (qkvFusedShape && qkvFusedShape.length === 2 && resolvedHiddenSize) {
+    const [r, c] = qkvFusedShape
+    const outRows = c === resolvedHiddenSize ? r : r === resolvedHiddenSize ? c : r
+    if (outRows === 3 * resolvedHiddenSize) {
+      fusedQDim = resolvedHiddenSize
+      fusedKvDim = resolvedHiddenSize
+    } else if (outRows > resolvedHiddenSize && outRows < 3 * resolvedHiddenSize) {
+      const kvTotal = outRows - resolvedHiddenSize
+      if (kvTotal > 0 && kvTotal % 2 === 0) {
+        fusedQDim = resolvedHiddenSize
+        fusedKvDim = kvTotal / 2
+      }
+    }
+  }
+
   const cfgHeads = numVal(textCfg, 'num_attention_heads', 'num_heads', 'n_head')
   const cfgKvHeads = numVal(textCfg, 'num_key_value_heads', 'num_kv_heads')
   const cfgHeadDim = numVal(textCfg, 'head_dim', 'd_kv')
   const stHeadDim = qNormShape && qNormShape.length === 1 ? qNormShape[0] : undefined
-  const headDim = cfgHeadDim ?? stHeadDim ?? (hiddenSize && cfgHeads ? Math.round(hiddenSize / cfgHeads) : undefined)
+  const inferredQkvHeadDim =
+    !cfgHeadDim && !stHeadDim && !cfgHeads && resolvedHiddenSize && fusedKvDim
+      ? inferStandardHeadDim(resolvedHiddenSize, fusedKvDim)
+      : undefined
+  const headDim =
+    cfgHeadDim ??
+    stHeadDim ??
+    inferredQkvHeadDim ??
+    (resolvedHiddenSize && cfgHeads ? Math.round(resolvedHiddenSize / cfgHeads) : undefined)
   const headDimProvenance: ProvenanceTag | undefined = cfgHeadDim
     ? 'config_json'
     : stHeadDim
@@ -334,7 +416,9 @@ export function computeShapeAlgebra(input: {
         ? 'inferred'
         : undefined
 
-  const stHeads = qShape && headDim ? Math.round(qShape[0] / headDim) : undefined
+  const rawQDim = qShape?.[0] ?? fusedQDim
+  const rawKDim = kShape?.[0] ?? fusedKvDim
+  const stHeads = rawQDim && headDim ? Math.round(rawQDim / headDim) : undefined
   const numAttentionHeads = cfgHeads ?? stHeads
   const headsProvenance: ProvenanceTag | undefined = cfgHeads
     ? 'config_json'
@@ -342,7 +426,7 @@ export function computeShapeAlgebra(input: {
       ? 'verified_safetensors'
       : undefined
 
-  const stKvHeads = kShape && headDim ? Math.round(kShape[0] / headDim) : undefined
+  const stKvHeads = rawKDim && headDim ? Math.round(rawKDim / headDim) : undefined
   const numKvHeads = cfgKvHeads ?? stKvHeads ?? numAttentionHeads
   const kvHeadsProvenance: ProvenanceTag | undefined = cfgKvHeads
     ? 'config_json'
@@ -352,16 +436,41 @@ export function computeShapeAlgebra(input: {
         ? 'inferred'
         : undefined
 
+  // Fused Gated MLP geometry algebra ([2 * d_ff, D] + [D, d_ff] -> SwiGLU/GeGLU)
   const cfgInter = numVal(textCfg, 'intermediate_size', 'd_ff', 'n_inner')
-  const stInter = gateShape?.[0] ?? (gateUpFusedShape ? Math.round(gateUpFusedShape[0] / 2) : undefined)
+  const downInDim =
+    downShape && downShape.length === 2
+      ? downShape[0] === resolvedHiddenSize
+        ? downShape[1]
+        : downShape[0]
+      : undefined
+  const gateUpOutDim =
+    gateUpFusedShape && gateUpFusedShape.length === 2
+      ? gateUpFusedShape[1] === resolvedHiddenSize
+        ? gateUpFusedShape[0]
+        : gateUpFusedShape[1]
+      : undefined
+  const isFusedGatedMlp = Boolean(
+    gateUpOutDim &&
+      ((downInDim && gateUpOutDim === 2 * downInDim) || (!downInDim && gateUpOutDim % 2 === 0)),
+  )
+  const stInter =
+    gateShape?.[0] ??
+    downInDim ??
+    (gateUpOutDim ? Math.round(gateUpOutDim / 2) : undefined)
   const intermediateSize = stInter ?? cfgInter
   const intermediateProvenance: ProvenanceTag | undefined = stInter
     ? 'verified_safetensors'
     : cfgInter
       ? 'config_json'
       : undefined
+  const mlpGated = Boolean(gateShape || isFusedGatedMlp)
+  const mlpExpansionRatio =
+    intermediateSize && resolvedHiddenSize && resolvedHiddenSize > 0
+      ? Number((intermediateSize / resolvedHiddenSize).toFixed(2))
+      : undefined
 
-  // Physical expert counting from weight_map keys (exact across entire model even if only 3 shards probed)
+  // Physical expert counting from weight_map keys OR stacked 3D expert tensors [E, d_ff, D]
   let maxExpertIdx = -1
   let hasSharedExpert = false
   let hasLmHead = false
@@ -370,30 +479,89 @@ export function computeShapeAlgebra(input: {
   let hasAttnBias = false
 
   for (const t of schedule.allTensors) {
-    const expM = /\.experts\.(\d+)\./.exec(t.key)
+    const expM = /\.(?:experts|routed_experts)\.(\d+)\./.exec(t.key)
     if (expM) {
       const idx = Number(expM[1])
       if (idx > maxExpertIdx) maxExpertIdx = idx
     }
     if (/shared_expert/i.test(t.key)) hasSharedExpert = true
-    if (/(?:^|\.)lm_head\.weight$/i.test(t.key)) hasLmHead = true
-    if (/(?:^|\.)(?:embed_tokens|word_embeddings|wte|shared)\.weight$/i.test(t.key)) hasEmbed = true
-    if (/(?:q_norm|k_norm|q_layernorm|k_layernorm)\.weight$/i.test(t.key)) hasQkNorm = true
+    if (/(?:^|\.)(?:lm_head|output)(?:\.weight)?$/i.test(t.key)) hasLmHead = true
+    if (/(?:^|\.)(?:embed_tokens|word_embeddings|wte|tok_embeddings|shared)(?:\.weight)?$/i.test(t.key)) {
+      hasEmbed = true
+    }
+    if (/(?:q_norm|k_norm|q_layernorm|k_layernorm)(?:\.weight)?$/i.test(t.key)) hasQkNorm = true
     if (/(?:self_attn\.(?:q_proj|k_proj|v_proj)|c_attn)\.bias$/i.test(t.key)) hasAttnBias = true
   }
 
+  const stackedExpertsCount =
+    stackedExpertShape && stackedExpertShape.length === 3 && stackedExpertShape[0] >= 2
+      ? stackedExpertShape[0]
+      : undefined
   const routedExperts =
     maxExpertIdx >= 0
       ? maxExpertIdx + 1
-      : numVal(textCfg, 'n_routed_experts', 'num_local_experts', 'num_experts')
+      : stackedExpertsCount ??
+        numVal(textCfg, 'n_routed_experts', 'num_local_experts', 'num_experts')
   const cfgTopK = numVal(textCfg, 'num_experts_per_tok', 'top_k', 'moe_k')
   const topK = cfgTopK ?? (routedExperts ? (routedExperts >= 128 ? 8 : routedExperts >= 32 ? 4 : 2) : undefined)
   const topKProvenance: ProvenanceTag | undefined = cfgTopK ? 'config_json' : topK ? 'inferred' : undefined
 
+  // Name-agnostic low-rank latent bottleneck (MLA) detection
+  let agnosticKvLora: number | undefined
+  if (!kvAShape && !qShape && !qkvFusedShape && resolvedHiddenSize) {
+    const attnMetas = Object.entries(tensorMeta).filter(
+      ([k, v]) =>
+        !/^(?:visual|vision_model|vision_tower|model\.visual|audio_tower)\./i.test(k) &&
+        /(?:attn|attention)/i.test(k) &&
+        !/\.(?:k_proj|v_proj|q_proj|o_proj)\b/i.test(k) &&
+        v.shape?.length === 2,
+    )
+    for (const [, downMeta] of attnMetas) {
+      const [r, c] = downMeta.shape
+      if (c === resolvedHiddenSize && r >= 64 && r <= resolvedHiddenSize * 0.45) {
+        const pairedUp = attnMetas.some(([, upMeta]) => {
+          const [ur, uc] = upMeta.shape
+          return (uc === r || (r > 64 && uc === r - 64)) && ur >= resolvedHiddenSize * 0.5
+        })
+        if (pairedUp) {
+          agnosticKvLora = r
+          break
+        }
+      }
+    }
+  }
+
   const qkNopeHeadDim = numVal(textCfg, 'qk_nope_head_dim')
   const qkRopeHeadDim = numVal(textCfg, 'qk_rope_head_dim')
-  const kvLoraRank = numVal(textCfg, 'kv_lora_rank') ?? (kvAShape && qkRopeHeadDim ? kvAShape[0] - qkRopeHeadDim : kvAShape ? Math.max(1, kvAShape[0] - 64) : undefined)
+  const kvLoraRank =
+    numVal(textCfg, 'kv_lora_rank') ??
+    (kvAShape && qkRopeHeadDim
+      ? kvAShape[0] - qkRopeHeadDim
+      : kvAShape
+        ? Math.max(1, kvAShape[0] - 64)
+        : agnosticKvLora)
   const qLoraRank = numVal(textCfg, 'q_lora_rank') ?? qAShape?.[0]
+  const inferredMla = Boolean(kvLoraRank && kvLoraRank > 0)
+  const mlaCompressionRatioPct =
+    inferredMla && kvLoraRank && resolvedHiddenSize
+      ? Math.max(1, Math.min(99, Math.round((1 - kvLoraRank / (2 * resolvedHiddenSize)) * 100)))
+      : undefined
+
+  let inferredAttentionKind: 'MHA' | 'GQA' | 'MQA' | 'MLA' | undefined
+  if (inferredMla) inferredAttentionKind = 'MLA'
+  else if (numAttentionHeads && numKvHeads) {
+    if (numKvHeads === 1) inferredAttentionKind = 'MQA'
+    else if (numKvHeads < numAttentionHeads) inferredAttentionKind = 'GQA'
+    else inferredAttentionKind = 'MHA'
+  }
+  const kvRatio =
+    numAttentionHeads && numKvHeads ? `${numAttentionHeads}:${numKvHeads}` : undefined
+  const kvCacheSavingsPct =
+    numAttentionHeads && numKvHeads && numKvHeads < numAttentionHeads
+      ? Math.round((1 - numKvHeads / numAttentionHeads) * 100)
+      : numAttentionHeads && numKvHeads
+        ? 0
+        : undefined
 
   let totalVerifiedParams: number | null = null
   for (const t of schedule.allTensors) {
@@ -408,9 +576,12 @@ export function computeShapeAlgebra(input: {
       ? textCfg.tie_word_embeddings
       : hasEmbed && schedule.allTensors.length > 0 && !hasLmHead
 
+  const moeInterFromStacked =
+    stackedExpertShape && stackedExpertShape.length === 3 ? stackedExpertShape[1] : undefined
+
   return {
-    hiddenSize,
-    hiddenProvenance,
+    hiddenSize: resolvedHiddenSize,
+    hiddenProvenance: resolvedHiddenProv,
     vocabSize,
     vocabProvenance,
     numLayers,
@@ -423,8 +594,10 @@ export function computeShapeAlgebra(input: {
     headDimProvenance,
     intermediateSize,
     intermediateProvenance,
-    moeIntermediateSize: moeGateShape?.[0] ?? numVal(textCfg, 'moe_intermediate_size'),
-    sharedExpertIntermediateSize: sharedGateShape?.[0] ?? numVal(textCfg, 'shared_expert_intermediate_size'),
+    moeIntermediateSize:
+      moeGateShape?.[0] ?? moeInterFromStacked ?? numVal(textCfg, 'moe_intermediate_size'),
+    sharedExpertIntermediateSize:
+      sharedGateShape?.[0] ?? numVal(textCfg, 'shared_expert_intermediate_size'),
     routedExperts,
     sharedExperts: numVal(textCfg, 'n_shared_experts', 'num_shared_experts') ?? (hasSharedExpert ? 1 : undefined),
     topK,
@@ -434,12 +607,19 @@ export function computeShapeAlgebra(input: {
     qkNopeHeadDim,
     qkRopeHeadDim,
     vHeadDim: numVal(textCfg, 'v_head_dim'),
-    qkvFused: Boolean(qkvFusedShape),
-    gateUpFused: Boolean(gateUpFusedShape),
+    qkvFused: Boolean(qkvFusedShape) && !qShape,
+    gateUpFused: isFusedGatedMlp && !gateShape,
     hasQkNorm,
     hasAttnBias,
     tiedEmbeddings,
     isQuantizedFp8: schedule.quantizedScaleKeys.length > 0,
+    inferredAttentionKind,
+    kvRatio,
+    kvCacheSavingsPct,
+    mlpGated,
+    mlpExpansionRatio,
+    inferredMla,
+    mlaCompressionRatioPct,
     totalVerifiedParams,
     estimatedParams: null,
   }

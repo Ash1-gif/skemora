@@ -20,7 +20,7 @@ export const ditBlock: BlockPlugin<DitDetectedSpec> = {
     in: ['noisy_latent_patches', 'timestep_conditioning'],
     out: ['velocity_or_noise_pred'],
   },
-  noveltyScore: 2,
+  noveltyScore: 3,
   motionPrimitives: ['adaln_modulate', 'patchify', 'softmax_select'],
   detect: detectDit,
   build2D: buildDit2D,

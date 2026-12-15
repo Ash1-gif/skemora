@@ -1,6 +1,6 @@
 import type { ArchSpec } from '../../../engine/spec'
 import type { FlowPrediction } from '../../../engine/semantic/flowSimulation'
-import { ACT_COLOR, AGG_COLOR, GAP_X, GAP_Y, WEIGHT_COLOR, featLen, fmtNum, sectionHeader, type AtlasBlock, type ColumnState } from './core'
+import { ACT_COLOR, AGG_COLOR, GAP_X, GAP_Y, WEIGHT_COLOR, featLen, fmtNum, sectionHeader, type AtlasBlock, type AtlasBuilder, type ColumnState } from './core'
 
 /* ------------------------------------------------------------------------------------------------
  * Embedding / output sections
@@ -336,6 +336,58 @@ export function buildTextOutput(st: ColumnState, spec: ArchSpec, T: number, top:
   b.arrow('a_logits_probs', [wl.x, yL - WT - 0.2], [wl.x, yL - WT - GAP_Y + 0.4], AGG_COLOR, ['output_logits'], 0.9)
   b.stream('s_final', residIn.y - residIn.dy / 2, y - fH * 0.3, WT * 0.38, ['final_norm'])
   return { bottom: Math.min(probs.y - probs.dy / 2, preds.y - preds.dy / 2) }
+}
+
+export function appendAtlasSideBranches(
+  b: AtlasBuilder,
+  spec: ArchSpec,
+  anchors: { stem?: AtlasBlock | null; backbone?: AtlasBlock | null; head?: AtlasBlock | null },
+): void {
+  const branches = spec.side_branches
+  if (!branches || branches.length === 0) return
+
+  branches.forEach((br, idx) => {
+    const anchor =
+      br.attachTo === 'stem'
+        ? anchors.stem ?? anchors.backbone ?? b.blocks[0]
+        : br.attachTo === 'backbone'
+          ? anchors.backbone ?? anchors.head ?? b.blocks[0]
+          : anchors.head ?? anchors.backbone ?? b.blocks[b.blocks.length - 1]
+    if (!anchor) return
+
+    const sat = b.mk({
+      id: `atlas_branch_${br.id}`,
+      name: br.label,
+      desc: br.narration ?? br.sublabel ?? br.label,
+      role: 'adapter',
+      xc: anchor.x + anchor.dx / 2 + 16,
+      top: anchor.y + anchor.dy / 2 - idx * 6.5,
+      z: anchor.z,
+      w: 18,
+      h: 4.4,
+      d: 1.8,
+      cells: [Math.max(4, Math.min(16, anchor.cx)), Math.min(256, spec.hidden_size || 512), 1],
+      shape: `[1, S, ${fmtNum(spec.hidden_size || 768)}]`,
+      dimX: br.badge ?? br.id,
+      dimY: `attach: ${br.attachTo}`,
+      tokenAxis: 'x',
+      stream: 'text',
+      meta: br.badge ?? 'BRANCH',
+      label: br.label,
+      labelSize: 0.72,
+    })
+    const flowId = `branch_${br.id}`
+    b.flow(flowId, 'map', [{ dst: sat.id, a: anchor.id }], [sat.id, anchor.id])
+    b.arrow(
+      `arr_branch_${br.id}`,
+      [anchor.x + anchor.dx / 2 + 0.3, anchor.y],
+      [sat.x - sat.dx / 2 - 0.3, sat.y],
+      '#be3b77',
+      [flowId],
+      0.95,
+      anchor.z,
+    )
+  })
 }
 
 

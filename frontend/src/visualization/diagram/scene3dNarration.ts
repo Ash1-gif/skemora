@@ -56,6 +56,18 @@ export function narrateStage(stage: FlowStage, ctx: NarrationCtx): StageNarratio
     }
   }
 
+  if (stage.id.startsWith('branch_') && spec.side_branches?.length) {
+    const br = spec.side_branches.find(b => `branch_${b.id}` === stage.id)
+    if (br) {
+      return {
+        chapter: `Side Branch · ${br.badge ?? br.id}`,
+        headline: br.label,
+        body: [br.narration ?? br.sublabel ?? stage.subtitle],
+        legend: [{ role: 'adapter', text: `Auxiliary branch anchored to ${br.attachTo}.` }],
+      }
+    }
+  }
+
   const blockNarration = runBlockNarration(stage, ctx)
   if (blockNarration) {
     return blockNarration

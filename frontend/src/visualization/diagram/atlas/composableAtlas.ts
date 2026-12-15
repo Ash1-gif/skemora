@@ -16,6 +16,7 @@ import {
   accentColorForDomain,
   domainAwareNodeGeometry,
 } from './domainFamilies'
+import { appendAtlasSideBranches } from './sections'
 import {
   AtlasBuilder,
   GAP_Y,
@@ -320,6 +321,12 @@ export function buildComposableAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasL
       1.1
     )
   }
+
+  appendAtlasSideBranches(b, spec, {
+    stem: b.blocks[0],
+    backbone: b.blocks[Math.floor(b.blocks.length / 2)],
+    head: prevSpineBlk ?? b.blocks[b.blocks.length - 1],
+  })
 
   // Spread stacked ghost blocks along Z
   for (const blk of b.blocks) {

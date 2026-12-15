@@ -20,6 +20,8 @@ import type {
 import type { InventoryResult } from '../../graph/tensors'
 import type { TensorInfo } from '../../graph/types'
 import type { AtlasLayout, AtlasOptions } from '../../visualization/diagram/atlas/core'
+import type { ChoreographyStep } from '../choreography/types'
+import type { BlockGraphIR } from '../graph/types'
 
 export type ProvenanceTag = 'verified_safetensors' | 'config_json' | 'inferred'
 
@@ -157,6 +159,7 @@ export interface CompiledModelScene {
   evidence: ModelEvidence
   detection: DetectionResult
   archSpec: ArchSpec
+  blockGraph: BlockGraphIR
   tensors: TensorInfo[]
   curationLevel: DetectionCurationLevel
   buildSemanticTreeForLayer: (selectedLayer: number, selectedVisionLayer?: number) => SemanticNode
@@ -164,6 +167,7 @@ export interface CompiledModelScene {
   renderSvg: (state: WorkspaceState, interactive?: boolean) => string
   buildAtlas: (opts: AtlasOptions) => AtlasLayout
   buildFlowTimeline: (opts: FlowTimelineOptions) => FlowStage[]
+  buildChoreography: (opts: FlowTimelineOptions) => ChoreographyStep[]
   getWalkthroughSteps: (preset: DetailPreset, selectedLayer: number, selectedVisionLayer: number) => WalkthroughStep[]
   narrateStage: (
     stage: FlowStage,

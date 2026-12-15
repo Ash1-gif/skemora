@@ -28,6 +28,8 @@ import type { CompiledModelScene, ExportRenderMode, ModelEvidence } from './evid
 import { resolveMatchingPrimitives } from './primitives/registry'
 import { computeVaeDownsampleFactor } from './primitives/generative'
 import { solveDiagramLayout } from './solvers'
+import { compileBlockGraph } from './graph'
+import { deriveChoreographyForTimeline } from './choreography'
 
 function resolveEffectiveRawConfig(evidence: ModelEvidence): Record<string, any> | null {
   if (evidence.rawConfig) return evidence.rawConfig
@@ -236,14 +238,41 @@ export function compileModelScene(evidence: ModelEvidence): CompiledModelScene {
     verifySpecAgainstTensors(archSpec, tensors, evidence.inventory.coverage)
   }
 
+  const blockGraph = compileBlockGraph(evidence, detection, archSpec)
+
+  const attachCanonicalTensors = (node: SemanticNode): SemanticNode => {
+    const bound = blockGraph.tensorBindingsByNodeId[node.id]
+    const nextTensors =
+      node.tensors && node.tensors.length > 0
+        ? node.tensors
+        : bound && bound.length > 0
+          ? bound.slice(0, 12).map(t => ({
+              name: t.name,
+              shape: t.shape,
+              dtype: t.dtype,
+              numel: t.numel,
+              bytes: t.bytes,
+              shard: t.shard,
+            }))
+          : node.tensors
+    const nextChildren = node.children?.map(attachCanonicalTensors)
+    if (nextTensors === node.tensors && nextChildren === node.children) return node
+    return {
+      ...node,
+      ...(nextTensors ? { tensors: nextTensors } : {}),
+      ...(nextChildren ? { children: nextChildren } : {}),
+    }
+  }
+
   const treeCache = new Map<string, SemanticNode>()
   const buildSemanticTreeForLayer = (selectedLayer: number, selectedVisionLayer = 0): SemanticNode => {
     const key = `${selectedLayer}:${selectedVisionLayer}`
     let hit = treeCache.get(key)
     if (!hit) {
-      hit = archetype
+      const rawTree = archetype
         ? archetype.buildSemanticTree(ctx, selectedLayer, selectedVisionLayer)
         : buildSemanticTree(archSpec, tensors, selectedLayer, selectedVisionLayer)
+      hit = attachCanonicalTensors(rawTree)
       treeCache.set(key, hit)
     }
     return hit
@@ -271,8 +300,10 @@ export function compileModelScene(evidence: ModelEvidence): CompiledModelScene {
     })
   }
 
-  const buildAtlas = (opts: AtlasOptions) =>
-    archetype ? archetype.buildAtlas(ctx, opts) : buildSpecAtlas(archSpec, opts)
+  const buildAtlas = (opts: AtlasOptions) => {
+    const atlasOpts: AtlasOptions = { ...opts, blockGraph }
+    return archetype ? archetype.buildAtlas(ctx, atlasOpts) : buildSpecAtlas(archSpec, atlasOpts)
+  }
 
   const buildTimeline = (opts: FlowTimelineOptions) => {
     const tree = buildSemanticTreeForLayer(opts.selectedLayer, opts.selectedVisionLayer)
@@ -342,11 +373,15 @@ export function compileModelScene(evidence: ModelEvidence): CompiledModelScene {
     }
   }
 
+  const buildChoreography = (opts: FlowTimelineOptions) =>
+    deriveChoreographyForTimeline(buildTimeline(opts), blockGraph)
+
   return {
     modelId: evidence.repoId,
     evidence,
     detection,
     archSpec,
+    blockGraph,
     tensors,
     curationLevel: detection.level,
     buildSemanticTreeForLayer,
@@ -354,6 +389,7 @@ export function compileModelScene(evidence: ModelEvidence): CompiledModelScene {
     renderSvg,
     buildAtlas,
     buildFlowTimeline: buildTimeline,
+    buildChoreography,
     getWalkthroughSteps: getSteps,
     narrateStage: (stage, narrCtx) => {
       const base = archetype

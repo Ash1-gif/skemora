@@ -4,7 +4,6 @@
  * Handles Vision-Language dual towers (`vlm`: Token-Concat & Cross-Attention side tower)
  * and Encoder-Decoder seq2seq towers (`encoder_decoder`: 2-col T5/BART/Whisper & 3-col Florence-2).
  */
-import { buildArchitectureIR } from '../../engine/ir/architectureIR'
 import { fmtCount } from '../../engine/render/svg'
 import type {
   DataflowEdge,
@@ -560,10 +559,7 @@ function solveEncoderDecoderDualColumn(
   spec: ArchSpec,
   state: WorkspaceState
 ): DiagramLayout {
-  const ir = buildArchitectureIR(spec, {
-    selectedLayer: state.selectedLayer,
-    selectedVisionLayer: state.selectedVisionLayer,
-  })
+  const ed = spec.encoder_decoder
   const allNodes = new Map<string, LayoutedNode>()
   const rootNodes: LayoutedNode[] = []
   const spineEdges: DataflowEdge[] = []
@@ -572,7 +568,7 @@ function solveEncoderDecoderDualColumn(
   const internalEdges: DataflowEdge[] = []
   const children = root.children || []
 
-  const hasVision = Boolean(ir.hasVision && spec.vision)
+  const hasVision = Boolean(spec.vision)
   const visCx = 205
   const visBlkW = 280
   const encCx = hasVision ? 575 : 270
@@ -881,8 +877,8 @@ function solveEncoderDecoderDualColumn(
   const hasMagnified = magnifiedInsets.length > 0
   const totalWidth = hasMagnified ? decCx + decBlkW / 2 + 650 : decCx + decBlkW / 2 + 250
   const totalHeight = Math.max(maxRootBottom + 150, maxInsetBottom + 90)
-  const encLayers = ir.encoderTower?.layers ?? spec.num_layers
-  const decLayers = ir.decoderTower?.layers ?? spec.num_layers
+  const encLayers = ed?.encoder_layers ?? spec.num_layers
+  const decLayers = ed?.decoder_layers ?? spec.num_layers
 
   const callouts: DiagramLayout['callouts'] = []
   if (!hasMagnified && spec.vocab_size && headLn) {

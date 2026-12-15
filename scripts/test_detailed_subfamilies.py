@@ -141,7 +141,7 @@ def main() -> int:
 import fs from 'node:fs'
 import {{ preloadAllSubfamilies }} from '{(ROOT / "frontend/src/modular/subfamilies/registry").as_posix()}'
 import {{ parseConfig }} from '{(ROOT / "frontend/src/engine/spec").as_posix()}'
-import {{ buildArchitectureIR }} from '{(ROOT / "frontend/src/engine/ir/architectureIR").as_posix()}'
+import {{ compileBlockGraphFromSpec }} from '{(ROOT / "frontend/src/modular/graph").as_posix()}'
 import {{ buildSemanticTree }} from '{(ROOT / "frontend/src/engine/semantic/tree").as_posix()}'
 import {{ computeDiagramLayout }} from '{(ROOT / "frontend/src/engine/semantic/layout").as_posix()}'
 import {{ renderSemanticDiagram }} from '{(ROOT / "frontend/src/engine/semantic/render").as_posix()}'
@@ -161,8 +161,8 @@ for (const c of cases) {{
       errors.push(`${{c.id}}: TS classified as ${{spec.domainClassification?.subfamilyId}}`)
       continue
     }}
-    const ir = buildArchitectureIR(spec)
-    if (!ir) {{ errors.push(`${{c.id}}: null ArchitectureIR`); continue }}
+    const ir = compileBlockGraphFromSpec(spec)
+    if (!ir || ir.nodes.length === 0) {{ errors.push(`${{c.id}}: invalid BlockGraphIR`); continue }}
     const tree = buildSemanticTree(spec, [], 0, 0)
     const layout = computeDiagramLayout(tree, spec, state)
     const svg = renderSemanticDiagram(layout, spec, state)

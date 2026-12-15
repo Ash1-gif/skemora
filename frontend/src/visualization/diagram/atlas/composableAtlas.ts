@@ -72,7 +72,8 @@ function xForColumn(col: ConcreteTopologyNode['column'], hasBranches: boolean): 
 }
 
 export function buildComposableAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasLayout {
-  const ir = spec.subfamilyGraph!
+  const ir = opts.blockGraph?.subfamilyGraph ?? spec.subfamilyGraph!
+  const graphNodesById = new Map((opts.blockGraph?.nodes ?? []).map(n => [n.id, n]))
   const b = new AtlasBuilder()
   const detailed = opts.preset >= 2
   const hasBranches = ir.nodes.some(n => n.column === 'left' || n.column === 'right')
@@ -96,8 +97,9 @@ export function buildComposableAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasL
       const node = pair[pIdx]
       const nodeIdx = i + pIdx
       const stageId = `flow_${node.id}`
+      const graphNode = graphNodesById.get(node.id)
       const dims = domainAwareNodeGeometry(ir.domainFamily, node, spec, seqCols, nodeIdx, ir.nodes.length)
-      const xc = xForColumn(node.column, hasBranches)
+      const xc = xForColumn(graphNode?.column ?? node.column, hasBranches)
       const blkIds: string[] = []
 
       const isAttnLike = node.opKind === 'attention' || node.opKind === 'cross_attention'

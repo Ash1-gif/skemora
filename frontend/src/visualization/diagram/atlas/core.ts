@@ -1,6 +1,7 @@
 import type { Box3 } from 'three'
 import type { DetailPreset } from '../../../engine/semantic/types'
 import type { FlowMoeRouting, FlowPrediction, VisionPatchGrid } from '../../../engine/semantic/flowSimulation'
+import type { BlockGraphIR } from '../../../modular/graph/types'
 
 /* ------------------------------------------------------------------------------------------------
  * Tensor Atlas: a bbycroft.net/llm-style 3D layout built directly from the model spec.
@@ -176,6 +177,7 @@ export interface AtlasOptions {
   predictions?: FlowPrediction[]
   visionPredictions?: FlowPrediction[]
   depth?: 'compact' | 'standard' | 'expanded'
+  blockGraph?: BlockGraphIR
 }
 
 /* ------------------------------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 import type { Vector3 } from 'three'
 import type { ArchSpec } from '../../../engine/spec'
+import type { MotionPrimitive } from '../../../modular/choreography/types'
 import { MASK, tokenCount, type AtlasBlock, type AtlasFlow, type FlowKind, type FlowPair } from './core'
 
 /* ------------------------------------------------------------------------------------------------
@@ -326,3 +327,27 @@ registerFlowAnimator(attnAnimator)
 registerFlowAnimator(contextAnimator)
 registerFlowAnimator(lookupAnimator)
 registerFlowAnimator(cascadeAnimator)
+
+const MOTION_TO_FLOW_KIND: Record<MotionPrimitive, FlowKind> = {
+  stream: 'matmul',
+  split_heads: 'matmul',
+  compress_latent: 'matmul',
+  route_topk: 'map',
+  adaln_modulate: 'matmul',
+  skip_bridge: 'add',
+  ssm_recurrence: 'cascade',
+  cross_attend: 'context',
+  patchify: 'matmul',
+  softmax_select: 'attn',
+  norm_scale: 'map',
+  residual_add: 'add',
+}
+
+/**
+ * Bridge declarative `MotionPrimitive`s to registered 3D WebGL2 `FlowAnimatorPlugin`s.
+ */
+export function resolveAnimatorFromMotion(motion: MotionPrimitive): FlowAnimatorPlugin {
+  const targetKind = MOTION_TO_FLOW_KIND[motion]
+  const found = ANIMATORS.find(a => a.kind === targetKind)
+  return found ?? matmulAnimator
+}

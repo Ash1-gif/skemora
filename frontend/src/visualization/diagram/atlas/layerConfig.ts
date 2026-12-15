@@ -1,6 +1,6 @@
 import { tableAt, type NgramTable, deltaAt, usesRope, type DeltaSpec } from '../../../engine/spec'
 import { isLayerMoe, type ArchSpec } from '../../../engine/spec'
-import { type IRTower } from '../../../engine/ir/architectureIR'
+import type { BlockGraphTower } from '../../../modular/graph/types'
 import type { FlowMoeRouting } from '../../../engine/semantic/flowSimulation'
 import { MASK, type AtlasOptions } from './core'
 import { applyArchPlugins } from './plugins'
@@ -84,16 +84,17 @@ export function visionStageKey(name: string): string {
  * Generic decoder-layer config straight from the parsed spec. Architecture-specific rules (masks,
  * MLA widths, parallel blocks, ...) are applied afterwards by arch plugins (see builtins.ts).
  */
-export function textLayerCfg(spec: ArchSpec, T: number, layer: number, opts: AtlasOptions, prefixLen = 0, towerOverride?: IRTower): LayerCfg {
+export function textLayerCfg(spec: ArchSpec, T: number, layer: number, opts: AtlasOptions, prefixLen = 0, towerOverride?: BlockGraphTower): LayerCfg {
   const attn = spec.attention ?? null
-  const H = towerOverride?.hiddenSize ?? spec.hidden_size
-  const nh = Math.max(1, towerOverride?.attention.numHeads ?? attn?.num_heads ?? 1)
-  const nkv = Math.max(1, Math.min(nh, towerOverride?.attention.numKvHeads ?? attn?.num_kv_heads ?? nh))
-  const dh = towerOverride?.attention.headDim ?? attn?.head_dim ?? Math.max(1, Math.floor(H / nh))
-  const isSeq2SeqEnc = towerOverride?.id === 'encoder' && spec.modality === 'encoder_decoder'
+  const cfgOverride = towerOverride?.config
+  const H = cfgOverride?.hiddenSize ?? spec.hidden_size
+  const nh = Math.max(1, cfgOverride?.attention.numHeads ?? attn?.num_heads ?? 1)
+  const nkv = Math.max(1, Math.min(nh, cfgOverride?.attention.numKvHeads ?? attn?.num_kv_heads ?? nh))
+  const dh = cfgOverride?.attention.headDim ?? attn?.head_dim ?? Math.max(1, Math.floor(H / nh))
+  const isSeq2SeqEnc = towerOverride?.role === 'encoder' && spec.modality === 'encoder_decoder'
   const isMoe = !isSeq2SeqEnc && Boolean(spec.moe) && isLayerMoe(spec, layer)
-  const act = (towerOverride?.ffn.activation ?? spec.activation ?? 'silu').toLowerCase()
-  const gated = towerOverride?.ffn.gated ?? spec.is_gated_mlp ?? (act.includes('silu') || act.includes('swiglu') || act.includes('geglu') || act.includes('gelu_pytorch_tanh'))
+  const act = (cfgOverride?.ffn.activation ?? spec.activation ?? 'silu').toLowerCase()
+  const gated = cfgOverride?.ffn.gated ?? spec.is_gated_mlp ?? (act.includes('silu') || act.includes('swiglu') || act.includes('geglu') || act.includes('gelu_pytorch_tanh'))
   const delta = isSeq2SeqEnc ? null : deltaAt(spec, layer)
   const base: LayerCfg = {
     delta,
@@ -109,7 +110,7 @@ export function textLayerCfg(spec: ArchSpec, T: number, layer: number, opts: Atl
     nh: delta?.valueHeads ?? nh,
     nkv: delta?.keyHeads ?? nkv,
     dh: delta?.valueDim ?? dh,
-    I: towerOverride?.intermediateSize ?? (spec.intermediate_size || H * 4),
+    I: cfgOverride?.intermediateSize ?? (spec.intermediate_size || H * 4),
     gated,
     actName: act.includes('gelu') ? 'GELU' : act.includes('relu') ? 'ReLU' : 'SiLU',
     normName: spec.norm_type === 'layernorm' ? 'LayerNorm' : 'RMSNorm',

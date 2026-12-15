@@ -2,7 +2,7 @@ import { deltaSteps } from './delta'
 import { completeTable, tableAt, deltaAt, deltaParams, usesRope } from '../spec'
 import type { ArchSpec, FusionSpec, ProjectorSpec, VisionSpec, ParamSource } from '../spec'
 import { isLayerMoe } from '../spec'
-import { buildArchitectureIR, type IRTower } from '../ir/architectureIR'
+import { compileBlockGraphFromSpec, findBlockTower, type BlockGraphTower } from '../../modular/graph'
 import type { ModelComponent, TensorInfo, TensorRef } from '../../graph/types'
 import { annotate } from '../../graph/mapping'
 import { buildStructuralSemanticTree } from '../structural/structuralSemantic'
@@ -90,7 +90,7 @@ function findAny(idx: TensorIndex, layer: number | null, moduleOrCat: string, co
 
 interface TextStackOpts {
   role: 'encoder' | 'decoder' | 'text'
-  tower?: IRTower
+  tower?: BlockGraphTower
   idPrefix?: string
   includeHead?: boolean
   crossOverEncoder?: boolean
@@ -100,15 +100,16 @@ function buildSeq2SeqCrossAttentionNode(
   spec: ArchSpec,
   idx: TensorIndex,
   L: number,
-  tower?: IRTower
+  tower?: BlockGraphTower
 ): SemanticNode {
-  const h = tower?.hiddenSize ?? spec.hidden_size
-  const qHeads = tower?.crossAttention?.numHeads ?? spec.attention.num_heads
-  const kvHeads = tower?.crossAttention?.numKvHeads ?? spec.attention.num_kv_heads
-  const headDim = tower?.crossAttention?.headDim ?? spec.attention.head_dim
+  const cfg = tower?.config
+  const h = cfg?.hiddenSize ?? spec.hidden_size
+  const qHeads = cfg?.crossAttention?.numHeads ?? spec.attention.num_heads
+  const kvHeads = cfg?.crossAttention?.numKvHeads ?? spec.attention.num_kv_heads
+  const headDim = cfg?.crossAttention?.headDim ?? spec.attention.head_dim
   const qDim = qHeads * headDim
   const kvDim = kvHeads * headDim
-  const bias = tower?.attention.bias ?? spec.attention.attention_bias
+  const bias = cfg?.attention.bias ?? spec.attention.attention_bias
   const qBias = bias ? qDim : 0
   const kvBias = bias ? kvDim : 0
   const oBias = bias ? h : 0
@@ -274,10 +275,10 @@ function buildTextAttentionNode(
   const comp: ModelComponent = stackOpts?.role ?? 'text'
   const prefix = stackOpts?.idPrefix ?? ''
   const isSeq2SeqEnc = stackOpts?.role === 'encoder'
-  const h = stackOpts?.tower?.hiddenSize ?? spec.hidden_size
-  const qHeads = stackOpts?.tower?.attention.numHeads ?? spec.attention?.num_heads ?? 32
-  const headDim = stackOpts?.tower?.attention.headDim ?? spec.attention?.head_dim ?? Math.floor(h / qHeads)
-  const kvHeads = stackOpts?.tower?.attention.numKvHeads ?? spec.attention?.num_kv_heads ?? qHeads
+  const h = stackOpts?.tower?.config?.hiddenSize ?? spec.hidden_size
+  const qHeads = stackOpts?.tower?.config?.attention.numHeads ?? spec.attention?.num_heads ?? 32
+  const headDim = stackOpts?.tower?.config?.attention.headDim ?? spec.attention?.head_dim ?? Math.floor(h / qHeads)
+  const kvHeads = stackOpts?.tower?.config?.attention.numKvHeads ?? spec.attention?.num_kv_heads ?? qHeads
   const isGpt2 = spec.model_type.toLowerCase() === 'gpt2'
   const isBloom = spec.model_type.toLowerCase() === 'bloom'
   const isMLA = spec.attention?.kind === 'MLA' && spec.attention.mla !== null && !isSeq2SeqEnc
@@ -1058,8 +1059,8 @@ function buildTextFfnNode(
 ): SemanticNode {
   const comp: ModelComponent = stackOpts?.role ?? 'text'
   const prefix = stackOpts?.idPrefix ?? ''
-  const h = stackOpts?.tower?.hiddenSize ?? spec.hidden_size
-  const intermediate = stackOpts?.tower?.intermediateSize ?? spec.intermediate_size
+  const h = stackOpts?.tower?.config?.hiddenSize ?? spec.hidden_size
+  const intermediate = stackOpts?.tower?.config?.intermediateSize ?? spec.intermediate_size
   const isGpt2 = spec.model_type.toLowerCase() === 'gpt2'
   const isBloom = spec.model_type.toLowerCase() === 'bloom'
 
@@ -1552,8 +1553,8 @@ function buildTextDecoderNodes(
   const prefix = stackOpts?.idPrefix ?? ''
   const isSeq2SeqEnc = stackOpts?.role === 'encoder'
   const isSeq2SeqDec = stackOpts?.role === 'decoder' && Boolean(stackOpts?.crossOverEncoder)
-  const numLayersInStack = stackOpts?.tower?.layers ?? spec.num_layers
-  const h = stackOpts?.tower?.hiddenSize ?? spec.hidden_size
+  const numLayersInStack = stackOpts?.tower?.layerCount ?? spec.num_layers
+  const h = stackOpts?.tower?.config?.hiddenSize ?? spec.hidden_size
   const v = spec.vocab_size
   const isGpt2 = spec.model_type.toLowerCase() === 'gpt2'
   const isBloom = spec.model_type.toLowerCase() === 'bloom'
@@ -3229,7 +3230,9 @@ export function buildSemanticTree(
   const tensors = needsAnnotate ? annotate(rawTensors) : rawTensors
   const idx = indexTensors(tensors)
 
-  const ir = buildArchitectureIR(spec, { selectedLayer, selectedVisionLayer })
+  const ir = compileBlockGraphFromSpec(spec, { selectedLayer, selectedVisionLayer, tensors })
+  const encoderTower = findBlockTower(ir, 'encoder')
+  const decoderTower = findBlockTower(ir, 'decoder')
 
   // 0. Composable Domain-Subfamily Topology IR takes precedence over raw SafeTensors folders
   if (spec.subfamilyGraph) {
@@ -3265,7 +3268,7 @@ export function buildSemanticTree(
   }
 
   // 1b. Encoder-Decoder (with optional Vision + Projector, e.g. Florence-2, T5, Chronos-Bolt)
-  if (ir.isEncoderDecoder && ir.encoderTower && ir.decoderTower) {
+  if (ir.isEncoderDecoder && encoderTower && decoderTower) {
     const rootChildren: SemanticNode[] = []
     if (ir.hasVision && spec.vision) {
       rootChildren.push(...buildVisionNodes(spec.vision, idx, selectedVisionLayer, false))
@@ -3274,15 +3277,15 @@ export function buildSemanticTree(
         if (projNode) rootChildren.push(projNode)
       }
     }
-    const enc = buildTextDecoderNodes(spec, idx, ir.encoderTower.selectedLayer, {
+    const enc = buildTextDecoderNodes(spec, idx, encoderTower.config?.selectedLayer ?? selectedLayer, {
       role: 'encoder',
-      tower: ir.encoderTower,
+      tower: encoderTower,
       idPrefix: 'enc_',
       includeHead: false,
     })
-    const dec = buildTextDecoderNodes(spec, idx, ir.decoderTower.selectedLayer, {
+    const dec = buildTextDecoderNodes(spec, idx, decoderTower.config?.selectedLayer ?? selectedLayer, {
       role: 'decoder',
-      tower: ir.decoderTower,
+      tower: decoderTower,
       idPrefix: '',
       includeHead: true,
       crossOverEncoder: true,

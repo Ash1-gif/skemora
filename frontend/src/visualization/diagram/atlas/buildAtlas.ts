@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { ArchSpec } from '../../../engine/spec'
-import { buildArchitectureIR } from '../../../engine/ir/architectureIR'
 import type { VisionPatchGrid } from '../../../engine/semantic/flowSimulation'
+import { compileBlockGraphFromSpec, findBlockTower, findPrimaryTextTower } from '../../../modular/graph'
 import { AtlasBuilder, GAP_X, GAP_Y, featLen, fmtNum, seqLen, type AtlasBlock, type AtlasLayout, type AtlasOptions, type AtlasSection, type ColumnState } from './core'
 import { textLayerCfg, visionLayerCfg } from './layerConfig'
 import { buildLayerStack } from './layer'
@@ -49,22 +49,27 @@ function blocksMaxX(b: AtlasBuilder, from: number, to: number): number {
 }
 
 export function buildModelAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasLayout {
-  const ir = buildArchitectureIR(spec, {
-    selectedLayer: opts.selectedLayer,
-    selectedVisionLayer: opts.selectedVisionLayer,
-  })
-  if (ir.isStructural && spec.structural) {
+  const graph =
+    opts.blockGraph ??
+    compileBlockGraphFromSpec(spec, {
+      selectedLayer: opts.selectedLayer,
+      selectedVisionLayer: opts.selectedVisionLayer,
+    })
+  if (graph.isStructural && spec.structural) {
     return buildStructuralAtlas(spec, opts)
   }
   if (spec.subfamilyGraph) {
     return buildComposableAtlas(spec, opts)
   }
+  const encoderTower = findBlockTower(graph, 'encoder')
+  const decoderTower = findBlockTower(graph, 'decoder')
+  const primaryTextTower = findPrimaryTextTower(graph)
   const b = new AtlasBuilder()
   const tokens = opts.tokens.length > 0 ? opts.tokens : [{ text: '<s>', tokenId: 1 }]
   const detailed = opts.preset >= 2
   const heroIds: string[] = []
 
-  const hasVision = ir.hasVision && Boolean(spec.vision)
+  const hasVision = graph.hasVision && Boolean(spec.vision)
   let projOut: AtlasBlock | null = null
   let encOut: AtlasBlock | null = null
   let imageTokens = 0
@@ -126,7 +131,7 @@ export function buildModelAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasLayout
     }
   }
 
-  if (ir.isEncoderDecoder && ir.encoderTower) {
+  if (graph.isEncoderDecoder && encoderTower) {
     const Te = tokens.length
     const stEnc: ColumnState = { b, WT: seqLen(Te), tokenLabels: columnLabels, stream: 'text', sectionPrefix: 'enc', word: 'Encoder layer' }
     const startEncBlock = b.blocks.length
@@ -135,10 +140,11 @@ export function buildModelAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasLayout
     const startEncStream = b.streams.length
     const einStart = b.blocks.length
     const ein = buildTextInput(stEnc, spec, tokens, tokens.map(() => 1), Te, 0, 0, 'enc_')
-    b.section('enc_input', 'Encoder input', `${Te} source tokens · ${Te} × ${fmtNum(ir.encoderTower.hiddenSize)}`, b.blocks.slice(einStart).map(x => x.id), '#0f766e')
-    const encNL = Math.max(1, ir.encoderTower.layers)
-    const encSel = ir.encoderTower.selectedLayer
-    const encCfgFor = (l: number) => textLayerCfg(spec, Te, l, opts, 0, ir.encoderTower!)
+    const encHidden = encoderTower.config?.hiddenSize ?? spec.hidden_size
+    b.section('enc_input', 'Encoder input', `${Te} source tokens · ${Te} × ${fmtNum(encHidden)}`, b.blocks.slice(einStart).map(x => x.id), '#0f766e')
+    const encNL = Math.max(1, encoderTower.layerCount)
+    const encSel = encoderTower.config?.selectedLayer ?? opts.selectedLayer
+    const encCfgFor = (l: number) => textLayerCfg(spec, Te, l, opts, 0, encoderTower)
     const encStack = buildLayerStack(stEnc, encNL, encSel, ein.bottom - GAP_Y, ein.res0, detailed, encCfgFor, null)
     const eoutStart = b.blocks.length
     const eout = buildEncoderMemoryOutput(stEnc, spec, Te, encStack.bottom - 1, encStack.residOut)
@@ -184,9 +190,9 @@ export function buildModelAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasLayout
     const tin = buildTextInput(st, spec, tiles, spans, T, 0, imageTokens)
     b.section('text_input', 'Token embedding', `${T} tokens · ${T} × ${fmtNum(spec.hidden_size)}`, b.blocks.slice(tinStart).map(x => x.id), '#17714f')
     heroIds.push('tokens_row', 'token_ids', 'w_embed', 'resid0')
-    const nL = Math.max(1, ir.decoderTower?.layers ?? spec.num_layers)
+    const nL = Math.max(1, decoderTower?.layerCount ?? spec.num_layers)
     const sel = Math.max(0, Math.min(nL - 1, opts.selectedLayer))
-    const cfgFor = (l: number) => textLayerCfg(spec, T, l, opts, imageTokens, ir.primaryTextTower ?? undefined)
+    const cfgFor = (l: number) => textLayerCfg(spec, T, l, opts, imageTokens, primaryTextTower ?? undefined)
     const stack = buildLayerStack(st, nL, sel, tin.bottom - GAP_Y, tin.res0, detailed, cfgFor, null)
     if (spec.modality !== 'vlm') heroIds.push(...stack.openedIds.slice(0, 18))
     const toutStart = b.blocks.length

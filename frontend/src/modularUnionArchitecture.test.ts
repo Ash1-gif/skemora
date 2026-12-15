@@ -8,7 +8,7 @@ import {
 import { SHOWCASE_INDEX } from './modular/custom/index.generated'
 import { preloadAllShowcases } from './modular/custom/registry'
 import { parseConfig } from './engine/spec'
-import { buildArchitectureIR } from './engine/ir/architectureIR'
+import { compileBlockGraphFromSpec } from './modular/graph'
 import { buildSemanticTree } from './engine/semantic/tree'
 import { computeDiagramLayout } from './engine/semantic/layout'
 import { renderSemanticDiagram } from './engine/semantic/render'
@@ -156,7 +156,7 @@ describe('Hierarchical 3-Tier Engine (Family -> Subfamily -> Modular Architectur
       const spec = parseConfig(cfg, repRepo, isPipeline ? { modelIndex: { _class_name: cfg._class_name } } : undefined)
       expect(spec.customArch?.isCustomCurated).toBe(true)
 
-      const ir = buildArchitectureIR(spec)
+      const ir = compileBlockGraphFromSpec(spec)
       expect(ir).not.toBeNull()
       const tree = buildSemanticTree(spec, [], 0, 0)
       const layout = computeDiagramLayout(tree, spec, state)

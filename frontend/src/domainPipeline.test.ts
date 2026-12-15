@@ -11,7 +11,7 @@ import {
   unwrapCompositeConfig,
 } from './engine/domains'
 import { parseConfig } from './engine/spec'
-import { buildArchitectureIR } from './engine/ir/architectureIR'
+import { compileBlockGraphFromSpec } from './modular/graph'
 import { buildSemanticTree } from './engine/semantic/tree'
 import { computeDiagramLayout } from './engine/semantic/layout'
 import { renderSemanticDiagram } from './engine/semantic/render'
@@ -157,7 +157,7 @@ describe('18 Level-One Domain Family Automatic Pipeline (P0)', () => {
       const spec = parseConfig(cfg, modelId)
       expect(spec.domainClassification?.domainFamily).toBe(fam)
 
-      const ir = buildArchitectureIR(spec, { selectedLayer: 0, selectedVisionLayer: 0 })
+      const ir = compileBlockGraphFromSpec(spec, { selectedLayer: 0, selectedVisionLayer: 0 })
       expect(ir.domainClassification?.domainFamily).toBe(fam)
 
       const tree = buildSemanticTree(spec, [], 0, 0)
@@ -1135,7 +1135,7 @@ describe('18 Level-One Domain Family Automatic Pipeline (P0)', () => {
       }
 
       for (const spec of testSpecs) {
-        const ir = buildArchitectureIR(spec, { selectedLayer: 0, selectedVisionLayer: 0 })
+        const ir = compileBlockGraphFromSpec(spec, { selectedLayer: 0, selectedVisionLayer: 0 })
         const semTree = buildSemanticTree(spec, [], 0, 0)
         const layout = computeDiagramLayout(semTree, spec, state)
         expect(Boolean(spec.subfamilyGraph)).toBe(true)

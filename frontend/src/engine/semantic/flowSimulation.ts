@@ -1,7 +1,7 @@
 import { deltaSteps } from './delta'
 import { tableAt, deltaAt, usesRope } from '../spec'
 import { isLayerMoe, type ArchSpec, type VisionSpec, type ProjectorSpec } from '../spec'
-import { buildArchitectureIR } from '../ir/architectureIR'
+import { compileBlockGraphFromSpec, findBlockTower } from '../../modular/graph'
 import { buildComposableFlowTimeline } from '../domains/composableRenderer'
 import type { RichFlowStepMeta } from '../domains/types'
 import type { DetailPreset, DiagramLayout, SemanticNode } from './types'
@@ -1962,7 +1962,9 @@ export function buildFlowTimeline(
   const Lv = spec.vision
     ? Math.max(0, Math.min(Math.max(0, spec.vision.num_layers - 1), options.selectedVisionLayer || 0))
     : 0
-  const ir = buildArchitectureIR(spec, { selectedLayer: L, selectedVisionLayer: Lv })
+  const ir = compileBlockGraphFromSpec(spec, { selectedLayer: L, selectedVisionLayer: Lv })
+  const encoderTower = findBlockTower(ir, 'encoder')
+  const decoderTower = findBlockTower(ir, 'decoder')
   const resolver = createIdResolver(tree, layout)
 
   let allStages: RawFlowStage[] = []
@@ -2102,8 +2104,11 @@ export function buildFlowTimeline(
 
   if (ir.modality === 'vision') {
     allStages = visionStages
-  } else if (ir.isEncoderDecoder && ir.encoderTower && ir.decoderTower) {
-    const encL = ir.encoderTower.selectedLayer
+  } else if (ir.isEncoderDecoder && encoderTower && decoderTower) {
+    const encL = encoderTower.config?.selectedLayer ?? L
+    const encHidden = encoderTower.config?.hiddenSize ?? spec.hidden_size
+    const encAttnKind = encoderTower.config?.attention.kind ?? spec.attention.kind
+    const decHidden = decoderTower.config?.hiddenSize ?? spec.hidden_size
     const encLabels = tokens.slice(0, 6).map(t => t.text)
     const encMatrix = buildAttentionMatrix({
       size: Math.max(2, encLabels.length),
@@ -2124,50 +2129,50 @@ export function buildFlowTimeline(
       {
         id: 'enc_input',
         title: spec.encoder_decoder?.chronos ? 'Chronos Patch Input' : 'Encoder Source Tokens',
-        subtitle: `Bidirectional encoder embeds source sequence into H=${ir.encoderTower.hiddenSize}`,
-        formula: `X_enc = E[src_ids] ∈ ℝ^{B × S_enc × ${ir.encoderTower.hiddenSize}}`,
+        subtitle: `Bidirectional encoder embeds source sequence into H=${encHidden}`,
+        formula: `X_enc = E[src_ids] ∈ ℝ^{B × S_enc × ${encHidden}}`,
         role: 'input',
         targetNodeIds: resolver.pick(['enc_embed_tokens', 'enc_tokens_io']),
         edgeFlowFromIds: [],
         edgeFlowToIds: resolver.pick([`enc_layer_${encL}_norm1`, `enc_layer_${encL}_attention`]),
-        tensorShape: `[1, ${Math.max(1, tokens.length)}, ${ir.encoderTower.hiddenSize}]`,
+        tensorShape: `[1, ${Math.max(1, tokens.length)}, ${encHidden}]`,
         minPreset: 1,
       },
       {
         id: 'enc_attention',
-        title: `Encoder Self-Attention (${ir.encoderTower.attention.kind}, Bidirectional)`,
-        subtitle: `${ir.encoderTower.layers} × bidirectional encoder blocks attend across all source positions`,
+        title: `Encoder Self-Attention (${encAttnKind}, Bidirectional)`,
+        subtitle: `${encoderTower.layerCount} × bidirectional encoder blocks attend across all source positions`,
         formula: 'Attn_enc(Q, K, V) = Softmax((Q · K^T) / √d) · V (No Causal Mask)',
         role: 'aggregate',
         targetNodeIds: resolver.pick([`enc_layer_${encL}_attention`]),
         edgeFlowFromIds: resolver.pick(['enc_embed_tokens']),
         edgeFlowToIds: resolver.pick([`enc_layer_${encL}_ffn`]),
-        tensorShape: `[1, ${Math.max(1, tokens.length)}, ${ir.encoderTower.hiddenSize}]`,
+        tensorShape: `[1, ${Math.max(1, tokens.length)}, ${encHidden}]`,
         attentionMatrix: encMatrix,
         minPreset: 1,
       },
       {
         id: 'enc_ffn',
         title: 'Encoder Feed-Forward & Memory',
-        subtitle: `Produces contextualized encoder memory H_enc [S_enc, ${ir.encoderTower.hiddenSize}]`,
+        subtitle: `Produces contextualized encoder memory H_enc [S_enc, ${encHidden}]`,
         formula: `H_enc = EncNorm(EncStack(X_enc))`,
         role: 'weights',
         targetNodeIds: resolver.pick([`enc_layer_${encL}_ffn`, 'enc_final_norm']),
         edgeFlowFromIds: resolver.pick([`enc_layer_${encL}_attention`]),
         edgeFlowToIds: resolver.pick([`layer_${L}_cross_attention`]),
-        tensorShape: `[1, ${Math.max(1, tokens.length)}, ${ir.encoderTower.hiddenSize}]`,
+        tensorShape: `[1, ${Math.max(1, tokens.length)}, ${encHidden}]`,
         minPreset: 1,
       },
       {
         id: 'cross_attention',
-        title: `Decoder Cross-Attention (${ir.decoderTower.layers} layers)`,
+        title: `Decoder Cross-Attention (${decoderTower.layerCount} layers)`,
         subtitle: 'Each decoder layer queries full encoder memory H_enc for conditioning',
         formula: 'CrossAttn(Q_dec, K_enc, V_enc) = Softmax((Q_dec · K_enc^T) / √d) · V_enc',
         role: 'adapter',
         targetNodeIds: resolver.pick([`layer_${L}_cross_attention`], [`layer_${L}_attention`]),
         edgeFlowFromIds: resolver.pick(['enc_final_norm', `enc_layer_${encL}_ffn`]),
         edgeFlowToIds: resolver.pick([`layer_${L}_ffn`]),
-        tensorShape: `[1, ${Math.max(1, tokens.length)}, ${ir.decoderTower.hiddenSize}]`,
+        tensorShape: `[1, ${Math.max(1, tokens.length)}, ${decHidden}]`,
         attentionMatrix: crossMatrix,
         minPreset: 1,
       },

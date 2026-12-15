@@ -72,6 +72,16 @@ export interface AtlasBlock {
   /** Optional architecture note (e.g. 'Sliding W=1,024', 'Full Attn') shown in layer-stack readouts. */
   meta?: string
   stages: string[]
+  /** Attention head index (0..H-1) when this block belongs to a Z-fanned head slice. */
+  headIndex?: number
+  /** GQA/MQA KV group index (`Math.floor(headIndex / groupSize)`). */
+  kvGroup?: number
+  /** Head index owning the shared K/V tensors for this head's GQA group within the drawn window. */
+  kvOwnerHead?: number
+  /** True when this block holds K/V tensors (`W_K`, `W_V`, `K`, `V`) shareable across a GQA group. */
+  isKvTensor?: boolean
+  /** Layer prefix (`tL0_`, `vL0_`, `eL0_`) scoping head isolation to a stream + layer. */
+  headPrefix?: string
   label?: { text: string; size: number } | null
   seed: number
   condensed?: boolean
@@ -151,6 +161,30 @@ export interface AtlasSection {
   color: string
 }
 
+export interface AtlasConduit {
+  id: string
+  fromBlockId: string
+  toBlockId: string
+  color: string
+  width: number
+  headPrefix: string
+  kvGroup: number
+  headIndex: number
+  stages: string[]
+}
+
+export interface AtlasHeadScope {
+  prefix: string
+  stream: 'text' | 'vision'
+  layer: number
+  totalHeads: number
+  kvHeads: number
+  groupSize: number
+  windowStart: number
+  headsShown: number
+  isMla: boolean
+}
+
 export interface AtlasLayout {
   /** Label / token id for every text-sequence column (image tokens included for VLMs). */
   columnLabels: string[]
@@ -162,6 +196,8 @@ export interface AtlasLayout {
   arrows: AtlasArrow[]
   texts: AtlasText[]
   streams: AtlasStream[]
+  conduits?: AtlasConduit[]
+  headScopes?: Record<string, AtlasHeadScope>
   bounds: Box3
   /** Blocks framed by the default "overview" camera (embedding + first opened layer). */
   heroIds: string[]
@@ -178,6 +214,10 @@ export interface AtlasOptions {
   visionPredictions?: FlowPrediction[]
   depth?: 'compact' | 'standard' | 'expanded'
   blockGraph?: BlockGraphIR
+  /** Optional starting head index for Z-fan windowing when inspecting heads beyond the initial slice. */
+  headWindowStart?: number
+  /** Optional layer prefix (`tL0_`, `vL0_`, `eL0_`) targeted by `headWindowStart`. */
+  headWindowPrefix?: string
 }
 
 /* ------------------------------------------------------------------------------------------------
@@ -248,6 +288,11 @@ export interface BlockArgs {
   gridCols?: number
   ghost?: boolean
   tileSpans?: number[]
+  headIndex?: number
+  kvGroup?: number
+  kvOwnerHead?: number
+  isKvTensor?: boolean
+  headPrefix?: string
 }
 
 export class AtlasBuilder {
@@ -257,6 +302,8 @@ export class AtlasBuilder {
   arrows: AtlasArrow[] = []
   texts: AtlasText[] = []
   streams: AtlasStream[] = []
+  conduits: AtlasConduit[] = []
+  headScopes: Record<string, AtlasHeadScope> = {}
   sectionDefs: Array<{ id: string; title: string; subtitle: string; ids: string[]; color: string }> = []
   private seed = 1
 
@@ -305,6 +352,11 @@ export class AtlasBuilder {
       gridCols: a.gridCols,
       ghost: a.ghost,
       tileSpans: a.tileSpans,
+      headIndex: a.headIndex,
+      kvGroup: a.kvGroup,
+      kvOwnerHead: a.kvOwnerHead,
+      isKvTensor: a.isKvTensor,
+      headPrefix: a.headPrefix,
     }
     this.blocks.push(blk)
     this.blockById.set(blk.id, blk)
@@ -339,6 +391,14 @@ export class AtlasBuilder {
   stream(id: string, top: number, bottom: number, w: number, stages: string[], x = 0): void {
     if (top - bottom < 0.4) return
     this.streams.push({ id, x, top, bottom, w, z: -0.15, stages })
+  }
+
+  conduit(c: AtlasConduit): void {
+    this.conduits.push(c)
+  }
+
+  registerHeadScope(scope: AtlasHeadScope): void {
+    this.headScopes[scope.prefix] = scope
   }
 }
 

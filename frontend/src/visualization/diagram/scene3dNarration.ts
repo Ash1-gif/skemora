@@ -1,6 +1,7 @@
 import { deltaAt, isLayerMoe, type ArchSpec } from '../../engine/spec'
 import type { FlowStage, VisionPatchGrid } from '../../engine/semantic/flowSimulation'
 import type { AtlasRole } from './scene3dModels'
+import { runBlockNarration } from '../../modular/blocks'
 
 export interface StageNarration {
   chapter: string
@@ -72,6 +73,18 @@ export function narrateStage(stage: FlowStage, ctx: NarrationCtx): StageNarratio
       legend: stage.richMeta.legend,
       analogy: stage.richMeta.analogy,
     }
+  }
+
+  const blockNarration =
+    stage.id === 'mla_latent_proj' ||
+    stage.id === 'mla_up_proj' ||
+    stage.id === 'moe_router' ||
+    stage.id === 'moe_experts' ||
+    /vae/i.test(stage.id)
+      ? runBlockNarration(stage, ctx)
+      : null
+  if (blockNarration) {
+    return blockNarration
   }
 
   if (spec.modality === 'structural' && spec.structural) {
@@ -232,33 +245,6 @@ export function narrateStage(stage: FlowStage, ctx: NarrationCtx): StageNarratio
         ],
       }
     }
-    case 'mla_latent_proj':
-      return {
-        chapter: layerChapter,
-        headline: 'Compress tokens into low-rank latent KV cache',
-        body: [
-          `Instead of caching full Keys and Values for all ${nh} heads, Multi-Head Latent Attention projects each token into a compact compressed latent vector c_KV (rank ${n(spec.attention?.mla?.kv_lora_rank)}).`,
-          'Only this tiny compressed latent vector is stored in the KV cache during generation, slashing memory bandwidth dramatically.',
-        ],
-        legend: [
-          { role: 'weight', text: 'Blue low-rank down-projection matrices (W_DKV / W_DQ).' },
-          { role: 'act', text: 'Green compact latent KV vectors cached across tokens.' },
-        ],
-        analogy: 'Saving compressed ZIP summaries in your desk drawer instead of storing full posters for every single word.',
-      }
-    case 'mla_up_proj':
-      return {
-        chapter: layerChapter,
-        headline: 'Decompress latent vectors into attention heads',
-        body: [
-          `Up-projection matrices expand compressed latent KV (and latent Q) vectors back into per-head Queries, Keys, and Values across ${nh} attention heads.`,
-          'During decoding, W_UK can be absorbed directly into Q weights so attention runs natively against compressed latents.',
-        ],
-        legend: [
-          { role: 'weight', text: 'Blue per-head up-projection weights expanding latent vectors.' },
-          { role: 'act', text: 'Green reconstructed per-head Q_nope, K_nope, V tensors.' },
-        ],
-      }
     case 'enc_input':
       return {
         chapter: 'Encoder Input',
@@ -491,27 +477,6 @@ export function narrateStage(stage: FlowStage, ctx: NarrationCtx): StageNarratio
           { role: 'weight', text: 'Blue down-projection matrix.' },
           { role: 'act', text: 'Green MLP output next to the residual stream.' },
         ],
-      }
-    case 'moe_router':
-      return {
-        chapter: layerChapter,
-        headline: 'The router picks experts',
-        body: [
-          `A small matrix scores all ${n(spec.moe?.num_experts)} experts for each token; the top ${n(spec.moe?.experts_per_tok)} win and their scores become mixing weights.`,
-        ],
-        legend: [
-          { role: 'weight', text: 'Router weight matrix.' },
-          { role: 'agg', text: 'Expert scores, one row per token.' },
-        ],
-      }
-    case 'moe_experts':
-      return {
-        chapter: layerChapter,
-        headline: 'Only the chosen experts run',
-        body: [
-          `Bright experts were selected for this token; faded ones are skipped. Their outputs are combined using the router weights. This is why MoE models have many parameters but only ${n(spec.active_params)} active per token.`,
-        ],
-        legend: [{ role: 'weight', text: 'Expert stack: active experts bright, idle experts faded.' }],
       }
     case 'vision_global_encoder':
       return {

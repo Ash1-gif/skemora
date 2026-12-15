@@ -18,8 +18,11 @@ import { buildSoftmaxAttention } from './parts/attention'
 import { buildDelta } from './parts/delta'
 import { buildTokenMixer } from './parts/tokenMixer'
 import { buildDenseFfn } from './parts/mlp'
-import { buildMoeFfn } from './parts/moe'
 import { parallelTopology, sequentialTopology } from './topologies'
+import '../../../modular/blocks/mla/atlas3d'
+import '../../../modular/blocks/moe/atlas3d'
+import '../../../modular/blocks/vae/atlas3d'
+import { getBlock3D } from '../../../modular/blocks/atlas3dRegistry'
 
 /* ---------------------------------------------- arch plugins: config -> layer config refinements */
 
@@ -53,15 +56,15 @@ registerArchPlugin({
   },
 })
 
-// Multi-head latent attention (DeepSeek V2/V3): the per-head query/key width is nope + rope dims.
-registerArchPlugin({
-  id: 'mla',
-  matches: spec => spec.attention?.kind === 'MLA' && Boolean(spec.attention.mla),
-  textLayer: (cfg, spec) => {
-    const m = spec.attention!.mla!
-    return { ...cfg, mla: true, dh: m.qk_nope_head_dim + m.qk_rope_head_dim }
-  },
-})
+// Multi-head latent attention (DeepSeek V2/V3) owned by vertical block.mla (`modular/blocks/mla/atlas3d.ts`).
+const mlaBlock3D = getBlock3D('block.mla')
+if (mlaBlock3D?.adjustTextLayerCfg) {
+  registerArchPlugin({
+    id: 'mla',
+    matches: spec => spec.attention?.kind === 'MLA' && Boolean(spec.attention.mla),
+    textLayer: mlaBlock3D.adjustTextLayerCfg,
+  })
+}
 
 // Parallel attention + MLP from one normalized input (Falcon, GPT-J, GPT-NeoX/Pythia, Phi-1/2, Cohere).
 registerArchPlugin({
@@ -95,10 +98,19 @@ registerMixer({
 
 registerMixer({
   id: 'softmax-attention',
-  matches: cfg => cfg.hasAttention,
+  matches: cfg => cfg.hasAttention && !cfg.mla,
   label: cfg => `self-attention, ${cfg.nh} heads`,
   build: buildSoftmaxAttention,
 })
+
+if (mlaBlock3D?.matchesMixer && mlaBlock3D.buildMixer3D && mlaBlock3D.labelMixer) {
+  registerMixer({
+    id: 'mla-attention',
+    matches: mlaBlock3D.matchesMixer,
+    label: mlaBlock3D.labelMixer,
+    build: mlaBlock3D.buildMixer3D,
+  })
+}
 
 registerMixer({
   id: 'gated-delta',
@@ -120,16 +132,16 @@ registerFfn({
   build: buildDenseFfn,
 })
 
-registerFfn({
-  id: 'mixture-of-experts',
-  matches: cfg => Boolean(cfg.moe),
-  label: cfg => `MoE ${cfg.moe!.k}/${cfg.moe!.E} experts`,
-  describe: cfg => ({
-    title: `Mixture of Experts (${cfg.moe!.k} of ${cfg.moe!.E} experts per token)`,
-    subtitle: `router picks experts per token; expert width ${fmtNum(cfg.moe!.I)}`,
-  }),
-  build: buildMoeFfn,
-})
+const moeBlock3D = getBlock3D('block.moe')
+if (moeBlock3D?.matchesFfn && moeBlock3D.labelFfn && moeBlock3D.describeFfn && moeBlock3D.buildFfn3D) {
+  registerFfn({
+    id: 'mixture-of-experts',
+    matches: moeBlock3D.matchesFfn,
+    label: moeBlock3D.labelFfn,
+    describe: moeBlock3D.describeFfn,
+    build: moeBlock3D.buildFfn3D,
+  })
+}
 
 /* ------------------------------------------------------------------------- block topologies */
 

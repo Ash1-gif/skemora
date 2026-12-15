@@ -1,7 +1,8 @@
-import { isLayerMoe, type ArchSpec } from '../spec'
+import { type ArchSpec } from '../spec'
 import { buildComposableWalkthroughSteps } from '../domains/composableRenderer'
 import { resolveMaskMode, type MaskMode, type TensorRole } from './tensorScene'
 import type { DetailPreset, DiagramLayout, SemanticNode } from './types'
+import { runBlockWalkthroughStepsForRole } from '../../modular/blocks'
 
 export interface WalkthroughTokenPill {
   label: string
@@ -391,7 +392,6 @@ export function getWalkthroughSteps(
         previewMatrix: buildPreviewMatrix('mask', 'bidirectional', spec),
       })
     }
-    const isCurrentMoe = isLayerMoe(spec, selectedLayer)
     const isCrossLayer =
       spec.modality === 'vlm' &&
       spec.fusion?.strategy === 'cross_attention' &&
@@ -482,38 +482,21 @@ export function getWalkthroughSteps(
       ? nodes.filter(n => n.kind === 'cross_attention' || n.kind === 'cross_gate' || n.id.includes('cross_'))
       : nodes
 
-    steps.push({
-      id: 'tour_attn',
-      phase: `${isEncoder ? 'Encoder' : 'Decoder'} Layer ${selectedLayer}`,
-      title: isCrossLayer
-        ? 'Cross-Attention (Q_text · K_visᵀ) + Gated Residual'
-        : `${spec.attention.kind} Attention${spec.attention.qk_norm ? ' + QK-Norm' : ''}`,
-      nodeId: findNodeId(isCrossLayer ? ['cross_attention'] : ['attention']),
-      component: 'text',
-      summary: isCrossLayer
-        ? `Text queries [B, ${Hq}, S_t, ${headDim}] attend bidirectionally to projected vision keys/values [B, ${Hkv}, N_vis, ${headDim}] (no causal mask over vision keys), modulated by tanh(cross_attn_attn_gate).`
-        : mla
-          ? `Multi-Head Latent Attention compresses KV into rank ${mla.kv_lora_rank} + decoupled ${mla.qk_rope_head_dim} RoPE dims, then up-projects per head.`
-          : `Projects H=${H} into ${Hq} Query heads and ${Hkv} KV groups (head_dim=${headDim})${spec.attention.qk_norm ? ', normalizes Q/K' : ''}${usesRope(spec, selectedLayer) ? `, applies ${spec.fusion?.mrope_section ? '3D M-RoPE' : 'RoPE'}` : ''}, and masks scores (${activeMask.replace(/_/g, ' ')}).`,
-      formula: isCrossLayer
-        ? `CrossAttn(Q_text, K_vis, V_vis) = tanh(g_attn) · softmax((Q_text · K_visᵀ)/√${headDim}) · V_vis`
-        : mla
-          ? `c_KV = W_kv_a · x (${mla.kv_lora_rank}d), k_rope = RoPE(W_kr · x), Attn = softmax(Q·Kᵀ/√d + M) · V`
-          : `Attn(Q,K,V) = softmax((Q·Kᵀ)/√${headDim} + M_${activeMask}) · V`,
-      inputShape: isCrossLayer ? `[B, S_t, ${H}] + [B, N_vis, ${H}]` : `[B, S, ${H}]`,
-      outputShape: isCrossLayer ? `[B, S_t, ${H}]` : `[B, S, ${H}]`,
-      pills: [
-        { label: `H_q=${Hq}`, role: 'dim' },
-        { label: `H_kv=${Hkv}`, role: 'dim' },
-        { label: `d=${headDim}`, role: 'dim' },
-        { label: isCrossLayer ? 'Cross-Attention' : spec.attention.kind, role: isCrossLayer ? 'adapter' : 'weights' },
-        { label: activeMask.replace(/_/g, ' '), role: 'aggregate' },
-      ],
-      tensors: collectEvidence(
-        crossNodes,
-        isCrossLayer
-          ? ['cross_attention', 'q_proj', 'k_proj', 'v_proj', 'o_proj', 'q_norm', 'k_norm', 'cross_gate']
-          : [
+    const mlaSteps = isCrossLayer
+      ? null
+      : runBlockWalkthroughStepsForRole(
+          'attention',
+          { spec, layerIdx: selectedLayer },
+          {
+            spec,
+            layerIdx: selectedLayer,
+            isEncoder,
+            activeMask,
+            hasRope: usesRope(spec, selectedLayer),
+            attnFlops,
+            kvBytes,
+            attnNodeId: findNodeId(['attention']),
+            attnTensors: collectEvidence(crossNodes, [
               'attention',
               'q_proj',
               'k_proj',
@@ -527,13 +510,49 @@ export function getWalkthroughSteps(
               'q_b_proj',
               'kv_a_proj',
               'kv_b_proj',
-            ],
-      ),
-      flopsPerToken: attnFlops,
-      kvCacheBytesPerToken: isCrossLayer ? 0 : kvBytes,
-      maskMode: activeMask,
-      previewMatrix: buildPreviewMatrix('mask', activeMask, spec),
-    })
+            ]),
+            ffnTensors: [],
+            previewMatrix: buildPreviewMatrix('mask', activeMask, spec),
+          },
+        )
+    if (mlaSteps) {
+      steps.push(...mlaSteps)
+    } else {
+      steps.push({
+        id: 'tour_attn',
+        phase: `${isEncoder ? 'Encoder' : 'Decoder'} Layer ${selectedLayer}`,
+        title: isCrossLayer
+          ? 'Cross-Attention (Q_text · K_visᵀ) + Gated Residual'
+          : `${spec.attention.kind} Attention${spec.attention.qk_norm ? ' + QK-Norm' : ''}`,
+        nodeId: findNodeId(isCrossLayer ? ['cross_attention'] : ['attention']),
+        component: 'text',
+        summary: isCrossLayer
+          ? `Text queries [B, ${Hq}, S_t, ${headDim}] attend bidirectionally to projected vision keys/values [B, ${Hkv}, N_vis, ${headDim}] (no causal mask over vision keys), modulated by tanh(cross_attn_attn_gate).`
+          : `Projects H=${H} into ${Hq} Query heads and ${Hkv} KV groups (head_dim=${headDim})${spec.attention.qk_norm ? ', normalizes Q/K' : ''}${usesRope(spec, selectedLayer) ? `, applies ${spec.fusion?.mrope_section ? '3D M-RoPE' : 'RoPE'}` : ''}, and masks scores (${activeMask.replace(/_/g, ' ')}).`,
+        formula: isCrossLayer
+          ? `CrossAttn(Q_text, K_vis, V_vis) = tanh(g_attn) · softmax((Q_text · K_visᵀ)/√${headDim}) · V_vis`
+          : `Attn(Q,K,V) = softmax((Q·Kᵀ)/√${headDim} + M_${activeMask}) · V`,
+        inputShape: isCrossLayer ? `[B, S_t, ${H}] + [B, N_vis, ${H}]` : `[B, S, ${H}]`,
+        outputShape: isCrossLayer ? `[B, S_t, ${H}]` : `[B, S, ${H}]`,
+        pills: [
+          { label: `H_q=${Hq}`, role: 'dim' },
+          { label: `H_kv=${Hkv}`, role: 'dim' },
+          { label: `d=${headDim}`, role: 'dim' },
+          { label: isCrossLayer ? 'Cross-Attention' : spec.attention.kind, role: isCrossLayer ? 'adapter' : 'weights' },
+          { label: activeMask.replace(/_/g, ' '), role: 'aggregate' },
+        ],
+        tensors: collectEvidence(
+          crossNodes,
+          isCrossLayer
+            ? ['cross_attention', 'q_proj', 'k_proj', 'v_proj', 'o_proj', 'q_norm', 'k_norm', 'cross_gate']
+            : ['attention', 'q_proj', 'k_proj', 'v_proj', 'qkv_fused', 'q_norm', 'k_norm', 'qk_norm', 'o_proj'],
+        ),
+        flopsPerToken: attnFlops,
+        kvCacheBytesPerToken: isCrossLayer ? 0 : kvBytes,
+        maskMode: activeMask,
+        previewMatrix: buildPreviewMatrix('mask', activeMask, spec),
+      })
+    }
 
     if (isSeq2Seq && spec.encoder_decoder) {
       const ed = spec.encoder_decoder
@@ -561,44 +580,53 @@ export function getWalkthroughSteps(
       })
     }
 
-    const moe = spec.moe
-    const sharedI = moe?.shared_expert_intermediate_size ?? moe?.moe_intermediate_size ?? I
-    steps.push({
-      id: 'tour_ffn',
-      phase: `${isEncoder ? 'Encoder' : 'Decoder'} Layer ${selectedLayer}`,
-      title: isCurrentMoe && moe
-        ? `Mixture of Experts (${moe.experts_per_tok}/${moe.num_experts} active)`
-        : spec.is_gated_mlp === false
+    const ffnTensors = collectEvidence(nodes, ['ffn', 'gate_proj', 'up_proj', 'gate_up_fused', 'down_proj', 'fc1', 'fc2', 'moe', 'moe_router', 'moe_expert', 'moe_shared'])
+    const moeSteps = runBlockWalkthroughStepsForRole(
+      'ffn',
+      { spec, layerIdx: selectedLayer },
+      {
+        spec,
+        layerIdx: selectedLayer,
+        isEncoder,
+        activeMask,
+        hasRope: usesRope(spec, selectedLayer),
+        attnFlops: null,
+        kvBytes: null,
+        ffnNodeId: findNodeId(['moe', 'ffn']),
+        attnTensors: [],
+        ffnTensors,
+        previewMatrix: buildPreviewMatrix('ffn', activeMask, spec),
+      },
+    )
+    if (moeSteps) {
+      steps.push(...moeSteps)
+    } else {
+      steps.push({
+        id: 'tour_ffn',
+        phase: `${isEncoder ? 'Encoder' : 'Decoder'} Layer ${selectedLayer}`,
+        title: spec.is_gated_mlp === false
           ? `Feed-Forward MLP (${spec.activation.toUpperCase()})`
           : `Gated FFN (${spec.activation.toUpperCase()}GLU)`,
-      nodeId: findNodeId(['moe', 'ffn']),
-      component: 'text',
-      summary: isCurrentMoe && moe
-        ? `Router selects top-${moe.experts_per_tok} of ${moe.num_experts} experts (I_exp=${moe.moe_intermediate_size})${moe.shared_experts ? ` + ${moe.shared_experts} shared expert(s)` : ''}.`
-        : spec.is_gated_mlp === false
+        nodeId: findNodeId(['moe', 'ffn']),
+        component: 'text',
+        summary: spec.is_gated_mlp === false
           ? `Expands H=${H} → I=${I} via W_fc1, applies ${spec.activation}, and projects back to H=${H}.`
           : `Projects H=${H} → I=${I} through parallel gate & up matrices, multiplies elementwise, and down-projects to H=${H}.`,
-      formula: isCurrentMoe && moe
-        ? `y = Σ_{e ∈ TopK(${moe.experts_per_tok})} p_e · Expert_e(x)${moe.shared_experts ? ' + Shared(x)' : ''}`
-        : spec.is_gated_mlp === false
+        formula: spec.is_gated_mlp === false
           ? `FFN(x) = W_fc2 · ${spec.activation}(W_fc1 · x)`
           : `FFN(x) = (${spec.activation}(x W_gateᵀ) ⊙ (x W_upᵀ)) W_downᵀ`,
-      inputShape: `[B, S, ${H}]`,
-      outputShape: `[B, S, ${H}]`,
-      pills: [
-        { label: `I=${isCurrentMoe && moe ? moe.moe_intermediate_size : I}`, role: 'dim' },
-        { label: spec.activation, role: 'activation' },
-        ...(isCurrentMoe && moe ? [{ label: `Top-${moe.experts_per_tok} Router`, role: 'aggregate' as const }] : []),
-      ],
-      tensors: collectEvidence(nodes, ['ffn', 'gate_proj', 'up_proj', 'gate_up_fused', 'down_proj', 'fc1', 'fc2', 'moe', 'moe_router', 'moe_expert', 'moe_shared']),
-      flopsPerToken: isCurrentMoe && moe
-        ? 6 * H * (moe.moe_intermediate_size * moe.experts_per_tok + sharedI * (moe.shared_experts ?? 0))
-        : spec.is_gated_mlp === false
-          ? 4 * H * I
-          : 6 * H * I,
-      kvCacheBytesPerToken: 0,
-      previewMatrix: buildPreviewMatrix('ffn', activeMask, spec),
-    })
+        inputShape: `[B, S, ${H}]`,
+        outputShape: `[B, S, ${H}]`,
+        pills: [
+          { label: `I=${I}`, role: 'dim' },
+          { label: spec.activation, role: 'activation' },
+        ],
+        tensors: ffnTensors,
+        flopsPerToken: spec.is_gated_mlp === false ? 4 * H * I : 6 * H * I,
+        kvCacheBytesPerToken: 0,
+        previewMatrix: buildPreviewMatrix('ffn', activeMask, spec),
+      })
+    }
 
     if (isEncoder && spec.encoder_head_type !== 'masked_lm') {
       const isCls = spec.encoder_head_type === 'classifier'

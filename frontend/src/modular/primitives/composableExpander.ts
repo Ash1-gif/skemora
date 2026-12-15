@@ -13,6 +13,7 @@ import { COMPOSABLE_SHARED_BLUEPRINTS } from './composableShared'
 import { GENERATIVE_BLUEPRINTS } from './generative'
 import { AUDIO_BLUEPRINTS } from './audio'
 import { SPECIALIZED_BLUEPRINTS } from './specialized'
+import { inferVaeComponentKind, VAE_BLUEPRINTS } from '../blocks/vae'
 
 export type { ExpandedSubStepSpec }
 
@@ -21,15 +22,15 @@ const COMPONENT_BLUEPRINTS: Record<ComponentKind, SubStepBlueprint[]> = {
   ...GENERATIVE_BLUEPRINTS,
   ...AUDIO_BLUEPRINTS,
   ...SPECIALIZED_BLUEPRINTS,
+  ...VAE_BLUEPRINTS,
 }
 
 export function inferComponentKind(node: ConcreteTopologyNode, ir: SubfamilyEngineIR): ComponentKind {
   if (node.componentKind) return node.componentKind
+  const vaeKind = inferVaeComponentKind(node, ir.subfamilyId)
+  if (vaeKind) return vaeKind
   const text = `${node.id} ${node.label} ${node.badge} ${node.summary} ${ir.subfamilyId}`.toLowerCase()
 
-  if (/\bvae\b|autoencoderkl|kl-vae|vqvae|vqgan|vq_encoder|dcae/.test(text)) {
-    return /enc|compress|quant|moment|posterior/.test(text) ? 'vae_encoder' : 'vae_decoder'
-  }
   if (/timestep|sinusoid|noise_sched|sigma|noise_level/.test(text)) return 'timestep_schedule'
   if (/clip|text_enc|prompt_enc|t5_enc|cond_enc/.test(text) && node.opKind !== 'cross_attention') {
     return 'clip_text_encoder'

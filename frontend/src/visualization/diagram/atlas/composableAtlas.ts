@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import type { ArchSpec } from '../../../engine/spec'
 import type { ConcreteTopologyNode } from '../../../engine/domains/types'
 import { expandComposableNodeSteps } from '../../../modular/primitives/composableExpander'
+import '../../../modular/blocks/vae/atlas3d'
+import { getBlock3D } from '../../../modular/blocks/atlas3dRegistry'
 import type { FlowStage } from '../../../engine/semantic/flowSimulation'
 import {
   accentColorForDomain,
@@ -149,20 +151,35 @@ export function buildComposableAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasL
       })
       blkIds.push(opBlk.id)
 
-      // Append Domain-Family 3D architectural motifs (triplanes, RVQ stacks, pairformers, FFT modes, etc.)
-      const motifs = appendDomainFamilyMotifs({
-        b,
-        family: ir.domainFamily,
-        subfamilyId: ir.subfamilyId,
-        node,
-        mainBlk,
-        opBlk,
-        stageId,
-        xc,
-        y,
-        nodeIndex: nodeIdx,
-        totalNodes: ir.nodes.length,
-      })
+      // Append Domain-Family 3D architectural motifs or Vertical Block3D motifs (e.g., VAE pyramid)
+      const vaeBlock3D = getBlock3D('block.vae')
+      const motifs =
+        vaeBlock3D?.matchesComposableNode?.(node, spec) && vaeBlock3D.buildComposableMotif3D
+          ? vaeBlock3D.buildComposableMotif3D({
+              b,
+              subfamilyId: ir.subfamilyId,
+              node,
+              mainBlk,
+              opBlk,
+              stageId,
+              xc,
+              y,
+              nodeIndex: nodeIdx,
+              totalNodes: ir.nodes.length,
+            })
+          : appendDomainFamilyMotifs({
+              b,
+              family: ir.domainFamily,
+              subfamilyId: ir.subfamilyId,
+              node,
+              mainBlk,
+              opBlk,
+              stageId,
+              xc,
+              y,
+              nodeIndex: nodeIdx,
+              totalNodes: ir.nodes.length,
+            })
       blkIds.push(...motifs.extraBlockIds)
 
       // Stack ghost layer blocks along Z when node repeats (Down stages, DiT blocks, Denoising loop, GNN hops)

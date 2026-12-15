@@ -1,8 +1,8 @@
 import { deltaSteps } from './delta'
 import { completeTable, tableAt, deltaAt, deltaParams, usesRope } from '../spec'
 import type { ArchSpec, FusionSpec, ProjectorSpec, VisionSpec, ParamSource } from '../spec'
-import { isLayerMoe } from '../spec'
 import { compileBlockGraphFromSpec, findBlockTower, type BlockGraphTower } from '../../modular/graph'
+import { runBlock2DForRole } from '../../modular/blocks'
 import type { ModelComponent, TensorInfo, TensorRef } from '../../graph/types'
 import { annotate } from '../../graph/mapping'
 import { buildStructuralSemanticTree } from '../structural/structuralSemantic'
@@ -510,222 +510,42 @@ function buildTextAttentionNode(
   let attnEstParams: number | null = null
 
   if (isMLA) {
-    const m = spec.attention.mla!
-    const qaTs = findAny(idx, L, 'attention_q_a', 'text')
-    const qbTs = findAny(idx, L, 'attention_q_b', 'text')
-    const kvaAllTs = findAny(idx, L, 'attention_kv_a', 'text')
-    const qaNormTs = kvaAllTs.filter(t => t.name.includes('q_a_layernorm'))
-    const kvaNormTs = kvaAllTs.filter(t => t.name.includes('kv_a_layernorm'))
-    const kvaTs = kvaAllTs.filter(t => !t.name.includes('layernorm'))
-    const kvbTs = findAny(idx, L, 'attention_kv_b', 'text')
-
-    const qkDim = m.qk_nope_head_dim + m.qk_rope_head_dim
-    const qOutDim = qHeads * qkDim
-    const kvOutDim = qHeads * (m.qk_nope_head_dim + m.v_head_dim)
-    const oInDim = qHeads * m.v_head_dim
-
-    if (m.q_lora_rank) {
-      attnChildren.push(
-        {
-          id: `layer_${L}_qa`,
-          kind: 'mla_latent',
-          label: 'Q Latent Down-Proj (q_a_proj)',
-          sublabel: `${h} → ${m.q_lora_rank}`,
-          badge: 'LINEAR',
-          layerIndex: L,
-          component: 'text',
-          tensors: qaTs.map(tref),
-          ...resolveParamInfo(qaTs, h * m.q_lora_rank),
-          in_dim: h,
-          out_dim: m.q_lora_rank,
-          shape_str: linearShapeStr(qaTs, h, m.q_lora_rank),
-          dtype: qaTs[0]?.dtype || null,
-          is_expandable: false,
-          default_detail_level: 2,
-          description: 'Compresses queries into low-rank latent q_c.',
-          evidence: qaTs[0]?.name || `model.layers.${L}.self_attn.q_a_proj.weight`,
+    const isEncoderOnly = spec.modality === 'encoder_only' || isSeq2SeqEnc
+    const layerTypeTag = spec.layer_types?.[L]
+    const modeHint =
+      spec.modality === 'vlm' && spec.fusion?.image_token_bidirectional
+        ? ' · Prefix-Bidir + Causal'
+        : layerTypeTag === 'sliding_attention' && spec.attention.sliding_window
+          ? ` · ${isEncoderOnly ? 'Local Window' : 'Sliding'} ${spec.attention.sliding_window}`
+          : layerTypeTag === 'full_attention'
+            ? spec.delta?.indexBudget ? ` · Index budget ${spec.delta.indexBudget}` : ' · Full Global'
+            : ''
+    const mlaNode = runBlock2DForRole(
+      'attention',
+      { spec, layerIdx: L },
+      {
+        spec,
+        layerIdx: L,
+        component: comp,
+        idPrefix: `layer_${L}`,
+        hiddenSize: h,
+        numHeads: qHeads,
+        numKvHeads: kvHeads,
+        headDim,
+        isCausal: !isEncoderOnly,
+        modeHint,
+        helpers: {
+          tref,
+          findAny: (mod, c) => findAny(idx, L, mod, c ?? comp),
+          resolveParamInfo,
+          getShapeStr,
+          linearShapeStr,
         },
-        {
-          id: `layer_${L}_qa_norm`,
-          kind: 'mla_norm',
-          label: 'Q Latent RMSNorm (q_a_layernorm)',
-          sublabel: `[${m.q_lora_rank}]`,
-          badge: 'NORM',
-          layerIndex: L,
-          component: 'text',
-          tensors: qaNormTs.map(tref),
-          ...resolveParamInfo(qaNormTs, m.q_lora_rank),
-          in_dim: m.q_lora_rank,
-          out_dim: m.q_lora_rank,
-          shape_str: qaNormTs[0]?.shape ? getShapeStr(qaNormTs[0].shape) : `[${m.q_lora_rank}]`,
-          dtype: qaNormTs[0]?.dtype || null,
-          is_expandable: false,
-          default_detail_level: 2,
-          description: 'Normalizes compressed query latent before up-projection.',
-          evidence: qaNormTs[0]?.name || `model.layers.${L}.self_attn.q_a_layernorm.weight`,
-        }
-      )
-    }
-
-    const qbInDim = m.q_lora_rank ?? h
-    attnChildren.push(
-      {
-        id: `layer_${L}_qb`,
-        kind: 'q_proj',
-        label: 'Q Latent Up-Proj (q_b_proj)',
-        sublabel: `${qbInDim} → ${qOutDim} (${qHeads}×(${m.qk_nope_head_dim}+${m.qk_rope_head_dim}))`,
-        badge: 'LINEAR',
-        layerIndex: L,
-        component: 'text',
-        tensors: qbTs.map(tref),
-        ...resolveParamInfo(qbTs, qbInDim * qOutDim),
-        in_dim: qbInDim,
-        out_dim: qOutDim,
-        shape_str: linearShapeStr(qbTs, qbInDim, qOutDim),
-        dtype: qbTs[0]?.dtype || null,
-        is_expandable: false,
-        default_detail_level: 2,
-        description: 'Up-projects latent query into per-head nope and decoupled RoPE query parts.',
-        evidence: qbTs[0]?.name || `model.layers.${L}.self_attn.q_b_proj.weight`,
       },
-      {
-        id: `layer_${L}_kva`,
-        kind: 'mla_latent',
-        label: 'KV Latent Down-Proj (kv_a_proj)',
-        sublabel: `${h} → ${m.kv_lora_rank} + ${m.qk_rope_head_dim} (c_KV + k_rope)`,
-        badge: 'LINEAR',
-        layerIndex: L,
-        component: 'text',
-        tensors: kvaTs.map(tref),
-        ...resolveParamInfo(kvaTs, h * (m.kv_lora_rank + m.qk_rope_head_dim)),
-        in_dim: h,
-        out_dim: m.kv_lora_rank + m.qk_rope_head_dim,
-        shape_str: linearShapeStr(kvaTs, h, m.kv_lora_rank + m.qk_rope_head_dim),
-        dtype: kvaTs[0]?.dtype || null,
-        is_expandable: false,
-        default_detail_level: 2,
-        description: 'Compresses KV cache into shared latent c_KV plus decoupled MQA RoPE key.',
-        evidence: kvaTs[0]?.name || `model.layers.${L}.self_attn.kv_a_proj_with_mqa.weight`,
-      },
-      {
-        id: `layer_${L}_kva_norm`,
-        kind: 'mla_norm',
-        label: 'KV Latent RMSNorm (kv_a_layernorm)',
-        sublabel: `[${m.kv_lora_rank}]`,
-        badge: 'NORM',
-        layerIndex: L,
-        component: 'text',
-        tensors: kvaNormTs.map(tref),
-        ...resolveParamInfo(kvaNormTs, m.kv_lora_rank),
-        in_dim: m.kv_lora_rank,
-        out_dim: m.kv_lora_rank,
-        shape_str: kvaNormTs[0]?.shape ? getShapeStr(kvaNormTs[0].shape) : `[${m.kv_lora_rank}]`,
-        dtype: kvaNormTs[0]?.dtype || null,
-        is_expandable: false,
-        default_detail_level: 2,
-        description: 'Normalizes compressed KV latent c_KV cached per token.',
-        evidence: kvaNormTs[0]?.name || `model.layers.${L}.self_attn.kv_a_layernorm.weight`,
-      },
-      {
-        id: `layer_${L}_kvb`,
-        kind: 'v_proj',
-        label: 'KV Latent Up-Proj (kv_b_proj)',
-        sublabel: `${m.kv_lora_rank} → ${kvOutDim} (${qHeads}×(${m.qk_nope_head_dim}+${m.v_head_dim}))`,
-        badge: 'LINEAR',
-        layerIndex: L,
-        component: 'text',
-        tensors: kvbTs.map(tref),
-        ...resolveParamInfo(kvbTs, m.kv_lora_rank * kvOutDim),
-        in_dim: m.kv_lora_rank,
-        out_dim: kvOutDim,
-        shape_str: linearShapeStr(kvbTs, m.kv_lora_rank, kvOutDim),
-        dtype: kvbTs[0]?.dtype || null,
-        is_expandable: false,
-        default_detail_level: 2,
-        description: 'Up-projects compressed c_KV into per-head K_nope and V heads.',
-        evidence: kvbTs[0]?.name || `model.layers.${L}.self_attn.kv_b_proj.weight`,
-      },
-      {
-        id: `layer_${L}_decoupled_rope`,
-        kind: 'decoupled_rope',
-        label: 'Decoupled RoPE (q_rope, k_rope)',
-        sublabel: `d_rope = ${m.qk_rope_head_dim} · θ = ${spec.rope_theta || 10000}`,
-        badge: 'ROTARY',
-        layerIndex: L,
-        component: 'text',
-        shape_str: `[${qHeads}, S, ${m.qk_rope_head_dim}]`,
-        is_expandable: false,
-        default_detail_level: 2,
-        description: 'Applies rotary embeddings strictly to the decoupled RoPE slices of Q and K.',
-      },
-      {
-        id: `layer_${L}_attn_scores`,
-        kind: 'attn_scores',
-        label: 'MLA Dot-Product (Q·Kᵀ / √(d_nope+d_rope))',
-        sublabel: `[${qHeads}, S, S] · d_qk=${qkDim}`,
-        badge: 'MATMUL',
-        layerIndex: L,
-        component: 'text',
-        shape_str: `[${qHeads}, seq, seq]`,
-        is_expandable: false,
-        default_detail_level: 3,
-        description: 'Combines nope and decoupled RoPE dot products for attention scores.',
-      },
-      {
-        id: `layer_${L}_softmax`,
-        kind: 'softmax_op',
-        label: 'Causal Mask + Softmax',
-        sublabel: 'causal, rows sum to 1',
-        badge: 'SOFTMAX',
-        layerIndex: L,
-        is_causal: true,
-        component: 'text',
-        shape_str: `[${qHeads}, seq, seq]`,
-        is_expandable: false,
-        default_detail_level: 3,
-        description: 'Applies causal mask and row-wise softmax over MLA attention scores.',
-      },
-      {
-        id: `layer_${L}_attn_ctx`,
-        kind: 'attn_context',
-        label: 'Value Aggregation (Scores · V)',
-        sublabel: `[B, S, ${oInDim}] (${qHeads} × ${m.v_head_dim})`,
-        badge: 'MATMUL',
-        layerIndex: L,
-        component: 'text',
-        shape_str: `[B, seq, ${oInDim}]`,
-        is_expandable: false,
-        default_detail_level: 3,
-        description: 'Aggregates MLA V heads into context tensor.',
-      },
-      {
-        id: `layer_${L}_o_proj`,
-        kind: 'o_proj',
-        label: 'Output Projection (o_proj)',
-        sublabel: `${oInDim} → ${h}`,
-        badge: 'LINEAR',
-        layerIndex: L,
-        component: 'text',
-        tensors: oTs.map(tref),
-        ...resolveParamInfo(oTs, oInDim * h),
-        in_dim: oInDim,
-        out_dim: h,
-        shape_str: linearShapeStr(oTs, oInDim, h),
-        dtype: oTs[0]?.dtype || null,
-        is_expandable: false,
-        default_detail_level: 2,
-        description: 'Projects MLA head outputs back to residual stream dimension.',
-        evidence: oTs[0]?.name || `model.layers.${L}.self_attn.o_proj.weight`,
-      }
     )
-
-    attnAllTs = [...qaTs, ...qbTs, ...kvaAllTs, ...kvbTs, ...oTs]
-    attnEstParams =
-      (m.q_lora_rank ? h * m.q_lora_rank + m.q_lora_rank + m.q_lora_rank * qOutDim : h * qOutDim) +
-      h * (m.kv_lora_rank + m.qk_rope_head_dim) +
-      m.kv_lora_rank +
-      m.kv_lora_rank * kvOutDim +
-      oInDim * h
+    if (mlaNode) {
+      return prefix ? scopeNode(mlaNode, prefix, comp) : mlaNode
+    }
   } else {
     const qDim = qHeads * headDim
     const qWidth = spec.delta ? qDim * 2 : qDim
@@ -1064,187 +884,28 @@ function buildTextFfnNode(
   const isGpt2 = spec.model_type.toLowerCase() === 'gpt2'
   const isBloom = spec.model_type.toLowerCase() === 'bloom'
 
-  if (isLayerMoe(spec, L)) {
-    const m = spec.moe!
-    const routerTs = findAny(idx, L, 'moe_router', comp)
-    const layerMoeTs = idx.byLayer(L, comp).filter(t => t.category === 'moe')
-    const expertTs = layerMoeTs.filter(t => t.expert !== null || t.module.startsWith('moe_expert'))
-    const sharedTs = layerMoeTs.filter(t => t.module.startsWith('moe_shared'))
-    const numExperts = m.num_experts
-    const topK = m.experts_per_tok
-    const moeI = m.moe_intermediate_size
-    const isGated = spec.is_gated_mlp !== false
-    const perExpertEst = isGated ? 3 * h * moeI : 2 * h * moeI
-    const sharedInter = m.shared_expert_intermediate_size
-      ? m.shared_expert_intermediate_size
-      : m.shared_experts
-        ? moeI * m.shared_experts
-        : 0
-    const sharedEst = sharedInter > 0 ? (isGated ? 3 * h * sharedInter : 2 * h * sharedInter) : 0
-
-    const actRaw = (spec.activation || 'silu').toLowerCase()
-    const actName = actRaw.includes('gelu') ? 'GELU' : 'SiLU'
-    const actBadge = actName.toUpperCase()
-    const expertGateTs = expertTs.filter(t => t.module === 'moe_expert_gate' || t.module === 'moe_expert_gate_up_fused')
-    const expertDownTs = expertTs.filter(t => t.module === 'moe_expert_down')
-
-    const moeChildren: SemanticNode[] = [
-      {
-        id: `layer_${L}_router`,
-        kind: 'moe_router',
-        label: `Gating Router (Top-${topK} of ${numExperts})`,
-        sublabel: `${h} → ${numExperts} routing`,
-        badge: 'ROUTER',
-        layerIndex: L,
-        component: 'text',
-        tensors: routerTs.map(tref),
-        ...resolveParamInfo(routerTs, h * numExperts),
-        in_dim: h,
-        out_dim: numExperts,
-        shape_str: linearShapeStr(routerTs, h, numExperts),
-        dtype: routerTs[0]?.dtype || null,
-        is_expandable: false,
-        default_detail_level: 2,
-        description: 'Computes gating scores to route each token to top-k active experts.',
-        evidence: routerTs[0]?.name || `model.layers.${L}.mlp.gate.weight`,
+  const moeNode = runBlock2DForRole(
+    'ffn',
+    { spec, layerIdx: L },
+    {
+      spec,
+      layerIdx: L,
+      component: comp,
+      idPrefix: `layer_${L}`,
+      hiddenSize: h,
+      isCausal: false,
+      helpers: {
+        tref,
+        findAny: (mod, c) => findAny(idx, L, mod, c ?? comp),
+        moeByLayer: () => idx.byLayer(L, comp).filter(t => t.category === 'moe'),
+        resolveParamInfo,
+        getShapeStr,
+        linearShapeStr,
       },
-      {
-        id: `layer_${L}_routed_experts`,
-        kind: 'moe_expert_group',
-        label: `${numExperts} Routed Experts`,
-        sublabel: `${topK} active per token · ${isGated ? 'SwiGLU' : 'MLP'} [${moeI}]`,
-        badge: 'EXPERTS',
-        layerIndex: L,
-        component: 'text',
-        tensors: expertTs.map(tref),
-        ...resolveParamInfo(expertTs, numExperts * perExpertEst),
-        in_dim: h,
-        out_dim: moeI,
-        shape_str: expertTs[0]?.shape ? getShapeStr(expertTs[0].shape) : `[${numExperts} × ${moeI} × ${h}]`,
-        is_expandable: true,
-        default_detail_level: 2,
-        description: 'Sparse pool of routed experts; only top-k execute per token.',
-      },
-      {
-        id: `layer_${L}_moe_expert_gate_up`,
-        kind: 'gate_proj',
-        label: isGated ? `Active Gate & Up (${topK}× experts)` : `Active Up Proj (${topK}× experts)`,
-        sublabel: `${topK}× [${h} → ${moeI}]`,
-        badge: 'LINEAR',
-        layerIndex: L,
-        component: 'text',
-        tensors: expertGateTs.map(tref),
-        ...resolveParamInfo(expertGateTs, topK * (isGated ? 2 : 1) * h * moeI),
-        in_dim: h,
-        out_dim: moeI,
-        shape_str: `[${topK}, ${h} → ${moeI}]`,
-        is_expandable: false,
-        default_detail_level: 3,
-        description: `Only the ${topK} router-selected experts execute input projections per token.`,
-      },
-      {
-        id: `layer_${L}_moe_expert_act`,
-        kind: 'act_op',
-        label: isGated ? `${actName} Gate ⊙ Up` : `${actName} Activation`,
-        sublabel: `[${topK}, S, ${moeI}] elementwise`,
-        badge: actBadge,
-        layerIndex: L,
-        component: 'text',
-        is_expandable: false,
-        default_detail_level: 3,
-        description: isGated
-          ? `Applies ${actName} to the gate slice and multiplies element-wise with the up branch inside each active expert.`
-          : `Applies ${actName} nonlinearity inside each active expert.`,
-      },
-      {
-        id: `layer_${L}_moe_expert_down`,
-        kind: 'down_proj',
-        label: `Active Expert Down (${topK}× experts)`,
-        sublabel: `${topK}× [${moeI} → ${h}]`,
-        badge: 'LINEAR',
-        layerIndex: L,
-        component: 'text',
-        tensors: expertDownTs.map(tref),
-        ...resolveParamInfo(expertDownTs, topK * moeI * h),
-        in_dim: moeI,
-        out_dim: h,
-        shape_str: `[${topK}, ${moeI} → ${h}]`,
-        is_expandable: false,
-        default_detail_level: 3,
-        description: `Projects each active expert hidden state back down to hidden dimension ${h}.`,
-      },
-      {
-        id: `layer_${L}_moe_combine`,
-        kind: 'moe_expert',
-        label: `Gate-Weighted Combine`,
-        sublabel: m.shared_experts > 0 ? `Σ Top-${topK} g_e·E_e(x) + Shared(x)` : `Σ Top-${topK} g_e·E_e(x)`,
-        badge: 'SUM',
-        layerIndex: L,
-        component: 'text',
-        is_expandable: false,
-        default_detail_level: 3,
-        description: 'Combines the top-k expert outputs using softmax router weights.',
-      },
-    ]
-
-    if (m.shared_experts > 0 || sharedTs.length > 0) {
-      moeChildren.push({
-        id: `layer_${L}_shared_experts`,
-        kind: 'moe_shared',
-        label: 'Shared Experts (Always Active)',
-        sublabel: sharedInter > 0 ? `Dense pathway [I=${sharedInter}]` : 'Always-on dense pathway',
-        badge: 'SHARED',
-        layerIndex: L,
-        component: 'text',
-        tensors: sharedTs.map(tref),
-        ...resolveParamInfo(sharedTs, sharedEst || null),
-        shape_str: sharedTs[0]?.shape ? getShapeStr(sharedTs[0].shape) : sharedInter > 0 ? `[${sharedInter} × ${h}]` : null,
-        is_expandable: false,
-        default_detail_level: 2,
-        description: 'Always-active shared expert branch running alongside sparse routed experts.',
-        evidence: sharedTs[0]?.name || `model.layers.${L}.mlp.shared_experts`,
-      })
-    }
-
-    const allMoeTs = [...routerTs, ...expertTs, ...sharedTs]
-    const totalMoeEst = h * numExperts + numExperts * perExpertEst + sharedEst
-    return prefix
-      ? scopeNode(
-          {
-            id: `layer_${L}_moe`,
-            kind: 'moe',
-            label: 'MoE',
-            sublabel: `${numExperts} experts (top-${topK} active)`,
-            badge: 'MOE',
-            layerIndex: L,
-            component: comp,
-            tensors: allMoeTs.map(tref),
-            ...resolveParamInfo(allMoeTs, totalMoeEst),
-            is_expandable: true,
-            default_detail_level: 1,
-            children: moeChildren,
-            description: `Sparse Mixture-of-Experts layer (${numExperts} routed, top-${topK}${m.shared_experts ? `, +${m.shared_experts} shared` : ''}).`,
-            evidence: routerTs[0]?.name || `model.layers.${L}.mlp`,
-          },
-          prefix,
-          comp
-        )
-      : {
-          id: `layer_${L}_moe`,
-          kind: 'moe',
-          label: 'MoE',
-          sublabel: `${numExperts} experts (top-${topK} active)`,
-          badge: 'MOE',
-          layerIndex: L,
-          component: comp,
-          tensors: allMoeTs.map(tref),
-          ...resolveParamInfo(allMoeTs, totalMoeEst),
-          is_expandable: true,
-          default_detail_level: 1,
-          children: moeChildren,
-          description: `Sparse Mixture-of-Experts layer (${numExperts} routed, top-${topK}${m.shared_experts ? `, +${m.shared_experts} shared` : ''}).`,
-          evidence: routerTs[0]?.name || `model.layers.${L}.mlp`,
-        }
+    },
+  )
+  if (moeNode) {
+    return prefix ? scopeNode(moeNode, prefix, comp) : moeNode
   }
 
   // Dense FFN (Fused Gate-Up | Gated SwiGLU/GeGLU | Standard 2-layer MLP)

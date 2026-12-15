@@ -1,6 +1,7 @@
 import { GAP_X, GAP_Y, MASK, featLen, fmtNum, type AtlasBlock, type ColumnState, type FlowPair } from './core'
 import type { LayerCfg } from './layerConfig'
 import { resolveFfn, resolveMixer, resolveTopology } from './plugins'
+import { getBlock3D } from '../../../modular/blocks/atlas3dRegistry'
 import { makeLayerCtx } from './parts/context'
 import { buildLayerHeader, buildNormPart } from './parts/norm'
 import { buildMixerOutput } from './parts/residual'
@@ -54,7 +55,8 @@ export function buildCondensedLayer(
         ? 'Windowed Attn'
         : undefined
   const normMeta = cfg.normMode === 'sandwich' ? '4-Norm Sandwich' : cfg.topology === 'parallel' ? 'Parallel' : undefined
-  const layerMeta = [attnMeta, cfg.skipRope ? 'NoPE' : undefined, cfg.moe ? `MoE Top-${cfg.moe.k}` : undefined, normMeta].filter(Boolean).join(' · ') || undefined
+  const moeMeta = getBlock3D('block.moe')?.condensedMetaTag?.(cfg) ?? (cfg.moe ? `MoE Top-${cfg.moe.k}` : undefined)
+  const layerMeta = [attnMeta, cfg.skipRope ? 'NoPE' : undefined, moeMeta, normMeta].filter(Boolean).join(' · ') || undefined
   const res = b.mk({
     id: `${p}res`,
     name: `Residual after ${stream === 'vision' ? 'vision ' : ''}layer ${layer}`,

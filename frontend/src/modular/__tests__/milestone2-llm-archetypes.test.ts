@@ -1,6 +1,6 @@
-import { describe, expect, it, beforeEach } from 'vitest'
+import { describe, expect, it, beforeAll, beforeEach } from 'vitest'
 import { clearApiCache } from '../../shared/api/api'
-import { createEvidenceFromFixtures, compileModelScene, resolveMatchingPrimitives } from '../index'
+import { createEvidenceFromFixtures, compileModelScene, preloadAtlasBuilder, resolveMatchingPrimitives } from '../index'
 import type { ModelEvidence } from '../evidence/types'
 
 function makeStHeader(entries: Record<string, [string, number[]]>): Record<string, { dtype: string; shape: number[] }> {
@@ -29,6 +29,9 @@ function makeEvidence(params: {
 const DEFAULT_TOKENS = [{ text: 'Hello', tokenId: 10 }]
 
 describe('Milestone 2: Foundation Primitives + Level-1 LLM Archetypes', () => {
+  beforeAll(async () => {
+    await preloadAtlasBuilder()
+  })
   beforeEach(() => {
     clearApiCache()
   })

@@ -5,6 +5,7 @@ import {
   getAllCatalogSubfamilies,
   listArchetypeEngines,
   preloadAllSubfamilies,
+  preloadAtlasBuilder,
 } from '../index'
 import type { SubfamilyCatalogEntry } from '../../engine/domains/types'
 
@@ -125,6 +126,7 @@ function buildSynthEvidenceForSubfamily(entry: SubfamilyCatalogEntry) {
 describe('Milestone 5 CI Gate: All 268 Sub-Families End-to-End', () => {
   beforeAll(async () => {
     await preloadAllSubfamilies()
+    await preloadAtlasBuilder()
   })
 
   it('compiles all 268 subfamilies with valid 2D SVGs, 100% 3D atlas.flows binding, and rich narrations', () => {

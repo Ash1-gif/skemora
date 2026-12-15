@@ -39,6 +39,9 @@ import {
   type AtlasText,
 } from './scene3dModels'
 import { narrateStage, type StageNarration } from './scene3dNarration'
+import { registerAtlasBuilder } from '../../modular/archetypes/llm/shared'
+
+registerAtlasBuilder(buildModelAtlas)
 
 export type { FlowStage, FlowToken, VisionPatchGrid }
 

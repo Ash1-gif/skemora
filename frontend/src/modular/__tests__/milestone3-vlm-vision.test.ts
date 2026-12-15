@@ -1,6 +1,6 @@
-import { describe, expect, it, beforeEach } from 'vitest'
+import { describe, expect, it, beforeAll, beforeEach } from 'vitest'
 import { clearApiCache } from '../../shared/api/api'
-import { compileModelScene, createEvidenceFromFixtures, resolveMatchingPrimitives } from '../index'
+import { compileModelScene, createEvidenceFromFixtures, preloadAtlasBuilder, resolveMatchingPrimitives } from '../index'
 
 const DEFAULT_TOKENS = [{ text: '<image>', tokenId: 151655 }, { text: 'Describe', tokenId: 400 }]
 const DEFAULT_GRID = {
@@ -20,6 +20,9 @@ const DEFAULT_GRID = {
 }
 
 describe('Milestone 3: VLM & Vision Backbone Recursive Archetypes', () => {
+  beforeAll(async () => {
+    await preloadAtlasBuilder()
+  })
   beforeEach(() => {
     clearApiCache()
   })

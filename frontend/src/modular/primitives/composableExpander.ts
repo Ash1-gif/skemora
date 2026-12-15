@@ -150,18 +150,20 @@ export function expandComposableNodeSteps(
   }
 
   const blueprints = COMPONENT_BLUEPRINTS[kind] ?? COMPONENT_BLUEPRINTS.attention_block
+  const vaeFactor =
+    spec.vae_downsample_factor && spec.vae_downsample_factor > 0 ? spec.vae_downsample_factor : 8
   return blueprints.map((bp, bIdx) => {
     const isRepeat = Boolean(bp.isCascade && node.repeatCount > 1)
     const layerRange: [number, number] | undefined = isRepeat ? [0, node.repeatCount - 1] : undefined
     const vKind: StepVisualKind = bIdx === 0 && node.visualKind ? node.visualKind : bp.visualKind
-    const shapeStr = bp.shape(node, H)
+    const shapeStr = bp.shape(node, H, vaeFactor)
     const patterns = Array.from(new Set([...(bp.tensorPatterns ?? []), ...node.tensorPatterns]))
 
     return {
       id: `flow_${node.id}_${bp.suffix}`,
-      title: bp.title(node, H, L),
+      title: bp.title(node, H, L, vaeFactor),
       subtitle: `${node.badge} · ${node.summary}`,
-      formula: bp.formula(node),
+      formula: bp.formula(node, vaeFactor),
       tensorShape: shapeStr,
       role: bp.role,
       animationKind: bp.animKind,
@@ -170,8 +172,8 @@ export function expandComposableNodeSteps(
       dwell: isRepeat ? Math.min(4, 1.1 + node.repeatCount * 0.14) : 1.3,
       richMeta: {
         chapter,
-        headline: bp.headline(node, H, L),
-        body: bp.body(node, ir, H, L),
+        headline: bp.headline(node, H, L, vaeFactor),
+        body: bp.body(node, ir, H, L, vaeFactor),
         legend: bp.legend,
         analogy: bp.analogy,
         visualKind: vKind,

@@ -181,6 +181,7 @@ export interface Attention {
   attention_bias: boolean
   o_proj_bias?: boolean
   qkv_fused?: boolean
+  attn_logit_softcapping?: number | null
   mla: MLAConfig | null
 }
 
@@ -304,6 +305,8 @@ export interface ArchSpec {
   parallel_norms?: 1 | 2
   tied_embeddings: boolean
   mlp_bias?: boolean
+  final_logit_softcapping?: number | null
+  vae_downsample_factor?: number | null
   delta?: DeltaSpec | null
   rope_layers?: boolean[] | null
   layer_types?: string[] | null
@@ -1063,6 +1066,14 @@ function parseTextSpec(
     cfg.o_proj_bias ?? fam.oProjBiasDefault ?? attentionBias
   )
   const qkvFused = Boolean(cfg.qkv_fused || fam.qkvFusedDefault)
+  const attnSoftcap =
+    typeof cfg.attn_logit_softcapping === 'number' && Number.isFinite(cfg.attn_logit_softcapping) && cfg.attn_logit_softcapping > 0
+      ? cfg.attn_logit_softcapping
+      : null
+  const finalSoftcap =
+    typeof cfg.final_logit_softcapping === 'number' && Number.isFinite(cfg.final_logit_softcapping) && cfg.final_logit_softcapping > 0
+      ? cfg.final_logit_softcapping
+      : null
 
   const attention: Attention = {
     kind,
@@ -1076,6 +1087,7 @@ function parseTextSpec(
     attention_bias: attentionBias,
     o_proj_bias: oProjBias,
     qkv_fused: qkvFused,
+    attn_logit_softcapping: attnSoftcap,
     mla,
   }
 
@@ -1228,6 +1240,7 @@ function parseTextSpec(
     parallel_norms: parallelBlock ? (fam.parallelNorms ?? 1) : undefined,
     tied_embeddings: tiedEmbeddings,
     mlp_bias: mlpBias,
+    final_logit_softcapping: finalSoftcap,
     delta: fam.delta ?? null,
     layer_types: layerTypes,
     rope_layers: fam.ropeLayers ?? null,

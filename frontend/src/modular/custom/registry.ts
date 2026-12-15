@@ -96,7 +96,12 @@ export function applyCustomShowcaseToSpec(
         ...(ov.badge ? { badge: ov.badge } : {}),
         ...(ov.formula ? { formula: ov.formula } : {}),
         ...(ov.summary ? { summary: ov.summary } : {}),
-        ...(ov.innerBlocks ? { subModules: ov.innerBlocks.map(b => b.label) } : {}),
+        ...(ov.innerBlocks
+          ? {
+              innerBlocks: ov.innerBlocks,
+              subModules: ov.innerBlocks.map(b => b.label),
+            }
+          : {}),
       }
     })
     next = {
@@ -104,6 +109,17 @@ export function applyCustomShowcaseToSpec(
       subfamilyGraph: {
         ...next.subfamilyGraph,
         nodes: updatedNodes,
+        ...(showcase.leftCallouts?.length ? { customLeftCallouts: showcase.leftCallouts } : {}),
+        ...(showcase.rightCallouts?.length ? { customRightCallouts: showcase.rightCallouts } : {}),
+      },
+    }
+  } else if (next.subfamilyGraph && (showcase.leftCallouts?.length || showcase.rightCallouts?.length)) {
+    next = {
+      ...next,
+      subfamilyGraph: {
+        ...next.subfamilyGraph,
+        ...(showcase.leftCallouts?.length ? { customLeftCallouts: showcase.leftCallouts } : {}),
+        ...(showcase.rightCallouts?.length ? { customRightCallouts: showcase.rightCallouts } : {}),
       },
     }
   }

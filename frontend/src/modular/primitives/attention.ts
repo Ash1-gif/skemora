@@ -69,6 +69,18 @@ export const ATTENTION_PRIMITIVE: ComponentPrimitive = {
           `${ratio}:1 GQA (${a.num_heads}Q / ${a.num_kv_heads}KV from ${provenance}) cuts KV cache footprint by ${kvSaving}%.`,
       }
     }
+    if (stage.id === 'attn_scores_softmax' && a.attn_logit_softcapping) {
+      return {
+        ...base,
+        analogy:
+          base.analogy ??
+          `Soft-caps pre-softmax attention logits with ${a.attn_logit_softcapping} * tanh(scores / ${a.attn_logit_softcapping}) to prevent logit spikes.`,
+        legend: [
+          ...base.legend,
+          { role: 'act', text: `attn_logit_softcapping=${a.attn_logit_softcapping} (bounded logits)` },
+        ],
+      }
+    }
     if (stage.id === 'rope' && ctx.spec.rope_theta) {
       return {
         ...base,

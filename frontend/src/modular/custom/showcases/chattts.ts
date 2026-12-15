@@ -17,8 +17,31 @@ const CHATTTS_SHOWCASE: CustomShowcaseRecord = {
     'Vocos ConvNeXt backbone + iSTFT head synthesizes 24 kHz waveform without transposed-conv checkerboard artifacts',
   ],
   accentColor: '#db2777',
+  stageOverrides: {
+    ftts_cond: {
+      label: 'Prosody & Dialogue Control Conditioning',
+      badge: 'PROSODY AR',
+      summary: 'Tokenizes text plus explicit [laugh], [uv_break], and [lbreak] prosody tags for conversational pacing.',
+    },
+    ftts_voc: {
+      label: 'Vocos ConvNeXt + iSTFT 24kHz Vocoder',
+      badge: 'VOCOS ISTFT',
+      formula: 'x_wav = iSTFT(VocosHead(ConvNeXt(z_dvae)))',
+      summary: 'Decodes 4-codebook DVAE latents into crisp 24 kHz dialogue audio via complex STFT phase & magnitude estimation.',
+    },
+  },
   liveExplanationFocus:
     'Maps conversational text & laugh/pause tokens through the 20-layer prosodic AR trunk, 4-level DVAE codebook decoding, and Vocos iSTFT synthesis.',
+  narrationOverrides: {
+    flow_ftts_cond: {
+      headline: 'ChatTTS: Prosody-Tagged Dialogue Conditioning ([laugh], [uv_break])',
+      summary: 'Embeds conversational text alongside explicit laughter and pause control tokens inside a 20-layer Llama-style trunk.',
+    },
+    flow_ftts_voc: {
+      headline: 'ChatTTS: 4-Level DVAE -> Vocos iSTFT 24kHz Waveform Synthesis',
+      summary: 'Reconstructs continuous 24 kHz speech using spectral ConvNeXt blocks + inverse STFT without transposed-conv artifacts.',
+    },
+  },
 }
 
 export default CHATTTS_SHOWCASE

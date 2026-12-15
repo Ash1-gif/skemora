@@ -17,13 +17,13 @@ export interface ExpandedSubStepSpec {
 
 export interface SubStepBlueprint {
   suffix: string
-  title: (node: ConcreteTopologyNode, H: number, L: number) => string
-  headline: (node: ConcreteTopologyNode, H: number, L: number) => string
-  body: (node: ConcreteTopologyNode, ir: SubfamilyEngineIR, H: number, L: number) => string[]
+  title: (node: ConcreteTopologyNode, H: number, L: number, vaeFactor?: number) => string
+  headline: (node: ConcreteTopologyNode, H: number, L: number, vaeFactor?: number) => string
+  body: (node: ConcreteTopologyNode, ir: SubfamilyEngineIR, H: number, L: number, vaeFactor?: number) => string[]
   legend: Array<{ role: 'io' | 'weight' | 'act' | 'agg' | 'vision' | 'adapter'; text: string }>
   analogy?: string
-  formula: (node: ConcreteTopologyNode) => string
-  shape: (node: ConcreteTopologyNode, H: number) => string
+  formula: (node: ConcreteTopologyNode, vaeFactor?: number) => string
+  shape: (node: ConcreteTopologyNode, H: number, vaeFactor?: number) => string
   role: FlowStageRole
   animKind: FlowAnimationKind
   visualKind: StepVisualKind

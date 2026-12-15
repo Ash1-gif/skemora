@@ -405,9 +405,9 @@ async function resolveEvidenceUncached(repoId: string, opts: LoadEvidenceOptions
     )
   }
 
-  // Probe model_index.json / modules.json when root config is absent or lacks hidden_size (e.g. Diffusers / Sentence-Transformers),
+  // Probe model_index.json / modules.json when root config is absent or lacks hidden dims (e.g. Diffusers / Sentence-Transformers),
   // even when a root model.safetensors.index.json is also present.
-  const shouldCheckMulti = !rawConfig || !rawConfig.hidden_size
+  const shouldCheckMulti = !(rawConfig?.hidden_size || rawConfig?.d_model || rawConfig?.n_embd)
   if (shouldCheckMulti) {
     const [miRes, modRes] = await Promise.all([
       tryFetchJson(`${baseRaw}/model_index.json`, fetchFn, signal),

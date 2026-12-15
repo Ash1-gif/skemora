@@ -6,6 +6,14 @@
 import type { ComponentPrimitive } from './types'
 import { fmt, type SubStepBlueprint } from './blueprintTypes'
 
+export function computeVaeDownsampleFactor(vaeConfig?: Record<string, any> | null): number {
+  const ch = vaeConfig?.block_out_channels
+  if (Array.isArray(ch) && ch.length >= 2) {
+    return 2 ** (ch.length - 1)
+  }
+  return 8
+}
+
 export const GENERATIVE_BLUEPRINTS: Record<
   'timestep_schedule' | 'vae_encoder' | 'vae_decoder' | 'unet_down' | 'unet_bottleneck' | 'unet_up' | 'dit_block' | 'conv_pyramid',
   SubStepBlueprint[]
@@ -52,10 +60,10 @@ export const GENERATIVE_BLUEPRINTS: Record<
     {
       suffix: 'vae_conv_down',
       title: node => `${node.label}: ConvIn & Downsample Pyramid`,
-      headline: () => 'Compress pixel space (H x W x 3) into spatial latent grid',
-      body: () => [
+      headline: (_n, _H, _L, f = 8) => `Compress pixel space (H x W x 3) ${f}x into spatial latent grid`,
+      body: (_n, _ir, _H, _L, f = 8) => [
         'A 3x3 input convolution expands raw RGB pixels into dense spatial feature channels, followed by stacked GroupNorm + SiLU ResNet blocks.',
-        'Strided 2x2 downsampling stages compress spatial height and width by 8x (e.g., 1024x1024 -> 128x128) while preserving semantic structure.',
+        `Strided 2x2 downsampling stages compress spatial height and width by ${f}x (e.g., 1024x1024 -> ${Math.round(1024 / f)}x${Math.round(1024 / f)}) while preserving semantic structure.`,
       ],
       legend: [
         { role: 'vision', text: 'Purple spatial convolution filters scanning neighboring pixels.' },
@@ -63,7 +71,7 @@ export const GENERATIVE_BLUEPRINTS: Record<
       ],
       analogy: 'Like zooming out an architectural floor plan until fine wallpaper texture disappears and only room geometry remains.',
       formula: () => 'h_enc = DownBlocks(GroupNorm_SiLU(ConvIn(x_img)))',
-      shape: () => '[B, 512, H/8, W/8]',
+      shape: (_n, _H, f = 8) => `[B, 512, H/${f}, W/${f}]`,
       role: 'vision',
       animKind: 'patchify',
       visualKind: 'vae_spatial',
@@ -79,7 +87,7 @@ export const GENERATIVE_BLUEPRINTS: Record<
       ],
       legend: [{ role: 'weight', text: 'Bottleneck attention matrices correlating spatial grid locations.' }],
       formula: () => 'h_mid = h + Attn(GroupNorm(h))',
-      shape: () => '[B, H*W/64, 512]',
+      shape: (_n, _H, f = 8) => `[B, H*W/${f * f}, 512]`,
       role: 'activation',
       animKind: 'softmax',
       visualKind: 'softmax',
@@ -112,8 +120,8 @@ export const GENERATIVE_BLUEPRINTS: Record<
       suffix: 'vae_post_quant',
       title: node => `${node.label}: Post-Quant Conv & Mid Attention`,
       headline: () => 'Unscale denoised latent z_0 back into decoder feature channels',
-      body: () => [
-        'Latents z_0 ([B, 4 or 16, H/8, W/8]) are rescaled by the VAE scale factor and passed through post_quant_conv into 512-channel spatial features.',
+      body: (_n, _ir, _H, _L, f = 8) => [
+        `Latents z_0 ([B, 4 or 16, H/${f}, W/${f}]) are rescaled by the VAE scale factor and passed through post_quant_conv into 512-channel spatial features.`,
         'A mid-block ResNet + spatial self-attention stage restores global spatial coherence across the entire image grid before upsampling.',
       ],
       legend: [
@@ -122,7 +130,7 @@ export const GENERATIVE_BLUEPRINTS: Record<
       ],
       analogy: 'Unpacking a compact ZIP blueprint back onto a wide drafting desk before painting in textures.',
       formula: () => 'h_mid = MidBlock(PostQuantConv(z_0 / scale_factor))',
-      shape: () => '[B, 512, H/8, W/8]',
+      shape: (_n, _H, f = 8) => `[B, 512, H/${f}, W/${f}]`,
       role: 'vision',
       animKind: 'patchify',
       visualKind: 'vae_reparam',
@@ -131,13 +139,13 @@ export const GENERATIVE_BLUEPRINTS: Record<
     {
       suffix: 'vae_upsample_pyramid',
       title: node => `${node.label}: Multi-Scale Up-Block ResNet Pyramid`,
-      headline: () => 'Upsample spatial grid 8x from H/8 back to full image resolution',
-      body: () => [
+      headline: (_n, _H, _L, f = 8) => `Upsample spatial grid ${f}x from H/${f} back to full image resolution`,
+      body: (_n, _ir, _H, _L, f = 8) => [
         'Repeated stages alternate nearest-neighbor 2x spatial interpolation with 3x3 convolutions, GroupNorm, and SiLU ResNet blocks.',
-        'At each scale (H/8 -> H/4 -> H/2 -> H), channel width steps down while spatial pixel count quadruples, reconstructing crisp edges and fine textures.',
+        `At each scale across ${f}x spatial expansion (H/${f} -> ... -> H), channel width steps down while spatial pixel count quadruples per 2x stage.`,
       ],
       legend: [
-        { role: 'vision', text: 'Purple upsampling ResNet blocks expanding H/8 -> H/4 -> H/2 -> H.' },
+        { role: 'vision', text: 'Purple upsampling ResNet blocks expanding latent grid back to full H x W.' },
         { role: 'act', text: 'Green expanding high-resolution spatial feature map.' },
       ],
       formula: () => 'h_{s+1} = ResBlocks(Conv3x3(NearestUpsample_2x(h_s)))',
@@ -174,16 +182,16 @@ export const GENERATIVE_BLUEPRINTS: Record<
       suffix: 'conv_in',
       title: node => `${node.label}: Noisy Latent Stem (ConvIn 3x3)`,
       headline: () => 'Lift 4-channel noisy latent z_t into initial U-Net feature width',
-      body: () => [
-        'Every denoising step starts from noisy latent z_t of shape [B, 4, H/8, W/8] (16 channels for Flux/SD3).',
+      body: (_n, _ir, _H, _L, f = 8) => [
+        `Every denoising step starts from noisy latent z_t of shape [B, 4, H/${f}, W/${f}] (16 channels for Flux/SD3).`,
         'A single 3x3 conv_in layer lifts 4 channels into the base model width (320 channels in SDXL) while preserving every spatial coordinate.',
       ],
       legend: [
         { role: 'act', text: 'Green noisy latent z_t at step t.' },
         { role: 'vision', text: 'Purple 3x3 spatial convolution stem.' },
       ],
-      formula: () => 'h_0 = Conv2d_3x3(z_t) in R^{B x C_0 x H/8 x W/8}',
-      shape: () => '[B, 320, H/8, W/8]',
+      formula: (_n, f = 8) => `h_0 = Conv2d_3x3(z_t) in R^{B x C_0 x H/${f} x W/${f}}`,
+      shape: (_n, _H, f = 8) => `[B, 320, H/${f}, W/${f}]`,
       role: 'vision',
       animKind: 'patchify',
       visualKind: 'conv_scan',

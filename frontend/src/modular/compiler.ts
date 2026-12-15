@@ -16,17 +16,18 @@ import type { DetailPreset, DiagramLayout, SemanticNode, WorkspaceState } from '
 import { getWalkthroughSteps } from '../engine/semantic/walkthroughSteps'
 import { parseConfig, UnsupportedConfigError, verifySpecAgainstTensors, type ArchSpec } from '../engine/spec'
 import { buildStructuralArchSpec } from '../engine/structural/structuralGraph'
-import { buildModelAtlas } from '../visualization/diagram/atlas/buildAtlas'
 import type { AtlasOptions } from '../visualization/diagram/atlas/core'
 import { narrateStage } from '../visualization/diagram/scene3dNarration'
 import './primitives'
 import './archetypes'
+import { buildSpecAtlas } from './archetypes/llm/shared'
 import { resolveArchetypeForEvidence } from './archetypes/registry'
 import type { ArchetypeContext } from './archetypes/types'
 import { applyCustomShowcaseToSpec, resolveShowcaseSync } from './custom/registry'
 import { detectArchitectureFromEvidence } from './evidence/classifier'
 import type { CompiledModelScene, ExportRenderMode, ModelEvidence } from './evidence/types'
 import { resolveMatchingPrimitives } from './primitives/registry'
+import { computeVaeDownsampleFactor } from './primitives/generative'
 
 function resolveEffectiveRawConfig(evidence: ModelEvidence): Record<string, any> | null {
   if (evidence.rawConfig) return evidence.rawConfig
@@ -119,6 +120,35 @@ function fusePhysicalEvidenceIntoSpec(spec: ArchSpec, evidence: ModelEvidence): 
   if (alg.isQuantizedFp8 && !next.quantization) {
     next.quantization = { method: 'fp8', bits: 8 }
     next.kv_cache_dtype = 'F8_E4M3'
+  }
+
+  const vaeCfg = evidence.subConfigs.vae ?? evidence.rawConfig?.vae_config ?? null
+  const vaeFactor = computeVaeDownsampleFactor(vaeCfg)
+  if (vaeCfg?.block_out_channels || next.subfamilyGraph?.nodes.some(n => /vae|unet|dit|latent/i.test(n.id))) {
+    next.vae_downsample_factor = vaeFactor
+  }
+  if (vaeFactor !== 8 && next.subfamilyGraph) {
+    const rewriteVaeText = (text: string) =>
+      text
+        .replace(/\bH\/8\b/g, `H/${vaeFactor}`)
+        .replace(/\bW\/8\b/g, `W/${vaeFactor}`)
+        .replace(/\b8x\b/g, `${vaeFactor}x`)
+    next.subfamilyGraph = {
+      ...next.subfamilyGraph,
+      nodes: next.subfamilyGraph.nodes.map(node =>
+        node.componentKind === 'vae_encoder' ||
+        node.componentKind === 'vae_decoder' ||
+        /vae|latent|unet/i.test(node.id)
+          ? {
+              ...node,
+              shapeStr: rewriteVaeText(node.shapeStr),
+              formula: rewriteVaeText(node.formula),
+              summary: rewriteVaeText(node.summary),
+              subModules: node.subModules.map(rewriteVaeText),
+            }
+          : node
+      ),
+    }
   }
 
   return next
@@ -234,7 +264,7 @@ export function compileModelScene(evidence: ModelEvidence): CompiledModelScene {
   }
 
   const buildAtlas = (opts: AtlasOptions) =>
-    archetype ? archetype.buildAtlas(ctx, opts) : buildModelAtlas(archSpec, opts)
+    archetype ? archetype.buildAtlas(ctx, opts) : buildSpecAtlas(archSpec, opts)
 
   const buildTimeline = (opts: FlowTimelineOptions) => {
     const tree = buildSemanticTreeForLayer(opts.selectedLayer, opts.selectedVisionLayer)
@@ -290,7 +320,10 @@ export function compileModelScene(evidence: ModelEvidence): CompiledModelScene {
     })
     const mk = (st: WorkspaceState) => {
       const layout = computeLayout(st)
-      const svg = renderSemanticDiagram(layout, archSpec, st, { interactive: false })
+      const svg = renderSemanticDiagram(layout, archSpec, st, {
+        interactive: false,
+        focusedNodeId: st.focusedNodeId,
+      })
       return { layout, svg }
     }
     return {

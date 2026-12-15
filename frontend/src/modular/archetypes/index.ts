@@ -1,5 +1,6 @@
 export * from './types'
 export * from './registry'
+export { registerAtlasBuilder, preloadAtlasBuilder, buildSpecAtlas } from './llm/shared'
 export * from './llm/decoderLLM'
 export * from './llm/hybridSSM'
 export * from './llm/encoderOnly'

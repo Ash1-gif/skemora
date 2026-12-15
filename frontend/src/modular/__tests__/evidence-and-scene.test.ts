@@ -1,6 +1,6 @@
-import { describe, expect, it, beforeEach } from 'vitest'
+import { describe, expect, it, beforeAll, beforeEach } from 'vitest'
 import { clearApiCache, fetchCompiledScene, fetchModelInventory, generateDiagramSvg } from '../../shared/api/api'
-import { compileModelScene, loadModelEvidence, parseBlockSchedule } from '../index'
+import { compileModelScene, loadModelEvidence, parseBlockSchedule, preloadAtlasBuilder } from '../index'
 
 function makeStHeaderBytes(headerObj: Record<string, { dtype: string; shape: number[] }>): ArrayBuffer {
   const rawObj: Record<string, unknown> = {}
@@ -15,6 +15,9 @@ function makeStHeaderBytes(headerObj: Record<string, { dtype: string; shape: num
 }
 
 describe('Milestone 1: Unified ModelEvidence + BlockScheduleIR + CompiledModelScene', () => {
+  beforeAll(async () => {
+    await preloadAtlasBuilder()
+  })
   beforeEach(() => {
     clearApiCache()
   })

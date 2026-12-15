@@ -14,8 +14,39 @@ export default defineConfig({
           if (id.includes('/node_modules/react/') || id.includes('/node_modules/react-dom/') || id.includes('\\node_modules\\react\\') || id.includes('\\node_modules\\react-dom\\')) {
             return 'vendor-react'
           }
-          if (id.includes('/engine/domains/') || id.includes('\\engine\\domains\\')) {
-            return 'engine-domains'
+          if (
+            id.includes('/src/engine/semantic/') ||
+            id.includes('/src/engine/spec.') ||
+            id.includes('/src/engine/families/') ||
+            id.includes('/src/engine/render/') ||
+            id.includes('/src/engine/structural/') ||
+            id.includes('/src/graph/') ||
+            id.includes('\\src\\engine\\semantic\\') ||
+            id.includes('\\src\\engine\\spec.') ||
+            id.includes('\\src\\engine\\families\\') ||
+            id.includes('\\src\\engine\\render\\') ||
+            id.includes('\\src\\engine\\structural\\') ||
+            id.includes('\\src\\graph\\')
+          ) {
+            return 'engine-core'
+          }
+          if (
+            (id.includes('/src/modular/compiler') ||
+              id.includes('/src/modular/evidence/') ||
+              id.includes('/src/modular/primitives/') ||
+              id.includes('/src/modular/archetypes/') ||
+              id.includes('/src/modular/custom/') ||
+              id.includes('/src/engine/domains/') ||
+              id.includes('\\src\\modular\\compiler') ||
+              id.includes('\\src\\modular\\evidence\\') ||
+              id.includes('\\src\\modular\\primitives\\') ||
+              id.includes('\\src\\modular\\archetypes\\') ||
+              id.includes('\\src\\modular\\custom\\') ||
+              id.includes('\\src\\engine\\domains\\')) &&
+            !id.includes('/custom/showcases/') &&
+            !id.includes('\\custom\\showcases\\')
+          ) {
+            return 'modular-core'
           }
         },
       },

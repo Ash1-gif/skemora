@@ -9,10 +9,30 @@ import { computeDiagramLayout } from '../../../engine/semantic/layout'
 import { buildSemanticTree } from '../../../engine/semantic/tree'
 import type { DetailPreset, DiagramLayout, SemanticNode, WorkspaceState } from '../../../engine/semantic/types'
 import { getWalkthroughSteps, type WalkthroughStep } from '../../../engine/semantic/walkthroughSteps'
-import { buildModelAtlas } from '../../../visualization/diagram/atlas/buildAtlas'
 import type { AtlasLayout, AtlasOptions } from '../../../visualization/diagram/atlas/core'
+import type { ArchSpec } from '../../../engine/spec'
 import { narrateStage, type StageNarration } from '../../../visualization/diagram/scene3dNarration'
 import type { ArchetypeContext } from '../types'
+
+export type AtlasBuilderFn = (spec: ArchSpec, opts: AtlasOptions) => AtlasLayout
+
+let registeredAtlasBuilder: AtlasBuilderFn | null = null
+
+export function registerAtlasBuilder(fn: AtlasBuilderFn): void {
+  registeredAtlasBuilder = fn
+}
+
+export function getRegisteredAtlasBuilder(): AtlasBuilderFn | null {
+  return registeredAtlasBuilder
+}
+
+export async function preloadAtlasBuilder(): Promise<AtlasBuilderFn> {
+  if (!registeredAtlasBuilder) {
+    const mod = await import('../../../visualization/diagram/atlas/buildAtlas')
+    registeredAtlasBuilder = mod.buildModelAtlas
+  }
+  return registeredAtlasBuilder
+}
 
 function enrichTreeWithPrimitives(node: SemanticNode, ctx: ArchetypeContext, layer: number): SemanticNode {
   let current = node
@@ -46,8 +66,15 @@ export function computeNativeLayout(tree: SemanticNode, ctx: ArchetypeContext, s
   return computeDiagramLayout(tree, ctx.fusedSpec, state)
 }
 
+export function buildSpecAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasLayout {
+  if (!registeredAtlasBuilder) {
+    throw new Error('3D Atlas builder not registered yet. Mount Scene3DCanvas or await preloadAtlasBuilder() first.')
+  }
+  return registeredAtlasBuilder(spec, opts)
+}
+
 export function buildNativeAtlas(ctx: ArchetypeContext, opts: AtlasOptions): AtlasLayout {
-  return buildModelAtlas(ctx.fusedSpec, opts)
+  return buildSpecAtlas(ctx.fusedSpec, opts)
 }
 
 export function buildPrimitiveEnrichedTimeline(

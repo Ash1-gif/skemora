@@ -43,9 +43,18 @@ export const OUTPUT_HEAD_PRIMITIVE: ComponentPrimitive = {
     return spec.modality === 'encoder_only' ? ['lm_head', 'output_logits'] : ['final_norm', 'lm_head', 'output_logits']
   },
   narrate(stage, base, ctx) {
-    if (stage.id !== 'lm_head') return base
+    if (stage.id !== 'lm_head' && stage.id !== 'output_logits') return base
+    const softcap = ctx.spec.final_logit_softcapping
+    const nextLegend =
+      softcap && stage.id === 'output_logits'
+        ? [...base.legend, { role: 'act' as const, text: `final_logit_softcapping=${softcap} (tanh-bounded output logits)` }]
+        : base.legend
+    if (stage.id !== 'lm_head') {
+      return nextLegend === base.legend ? base : { ...base, legend: nextLegend }
+    }
     return {
       ...base,
+      ...(softcap ? { legend: [...base.legend, { role: 'act' as const, text: `final_logit_softcapping=${softcap}` }] } : {}),
       analogy: ctx.spec.tied_embeddings
         ? 'Output projection shares weights (weight-tying) directly with the input token embedding table.'
         : 'Untied output projection uses dedicated learned weights separate from input embeddings.',

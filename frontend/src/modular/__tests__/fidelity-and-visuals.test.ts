@@ -48,6 +48,59 @@ describe('Milestone 5 CI Gate: Hard Invariants, Fidelity & Multi-Column Visuals'
     const fluxLayout = fluxScene.computeLayout(st)
     const xCoords = new Set(Array.from(fluxLayout.allNodes.values()).map(n => Math.round(n.x)))
     expect(xCoords.size).toBeGreaterThanOrEqual(2)
+    expect(fluxScene.archSpec.subfamilyGraph?.customLeftCallouts?.length).toBeGreaterThanOrEqual(2)
+    expect(fluxScene.archSpec.subfamilyGraph?.customRightCallouts?.length).toBeGreaterThanOrEqual(1)
+    expect(fluxScene.archSpec.vae_downsample_factor).toBe(8)
+    const fluxSvg = fluxScene.renderSvg(st)
+    expect(fluxSvg).toContain('16-Ch Flow VAE')
+    expect(fluxSvg).toContain('19 Dual + 38 Single DiT')
+    const mod0 = fluxLayout.allNodes.get('mmdit_joint__mod_0')
+    expect(mod0?.sublabel).toBe('gamma_1, beta_1, alpha_1')
+    expect(mod0?.badge).toBe('NORM')
+  })
+
+  it('extracts logit_softcapping and computes dynamic VAE downsample factor (4x vs 8x)', () => {
+    const gemmaEv = createEvidenceFromFixtures({
+      repoId: 'google/gemma-2-9b-it',
+      rawConfig: {
+        model_type: 'gemma2',
+        architectures: ['Gemma2ForCausalLM'],
+        hidden_size: 3584,
+        num_hidden_layers: 42,
+        num_attention_heads: 16,
+        num_key_value_heads: 8,
+        head_dim: 256,
+        intermediate_size: 14336,
+        vocab_size: 256000,
+        attn_logit_softcapping: 50.0,
+        final_logit_softcapping: 30.0,
+      },
+    })
+    const gemmaScene = compileModelScene(gemmaEv)
+    expect(gemmaScene.archSpec.attention.attn_logit_softcapping).toBe(50.0)
+    expect(gemmaScene.archSpec.final_logit_softcapping).toBe(30.0)
+    const tl = gemmaScene.buildFlowTimeline({ prompt: 'Hello', preset: 3, selectedLayer: 0, selectedVisionLayer: 0 })
+    const softmaxStage = tl.find(s => s.id === 'attn_scores_softmax')!
+    const softmaxNar = gemmaScene.narrateStage(softmaxStage, { tokens: ['Hello'], grid: null, layer: 0, visionLayer: 0 })
+    expect(JSON.stringify(softmaxNar)).toContain('50')
+
+    const vae4xEv = createEvidenceFromFixtures({
+      repoId: 'custom/sd-tiny-vae4x',
+      modelIndex: {
+        _class_name: 'StableDiffusionPipeline',
+        unet: ['diffusers', 'UNet2DConditionModel'],
+        vae: ['diffusers', 'AutoencoderKL'],
+      },
+      subConfigs: {
+        unet: { block_out_channels: [128, 256, 512] },
+        vae: { block_out_channels: [64, 128, 256] },
+      },
+    })
+    const vae4xScene = compileModelScene(vae4xEv)
+    expect(vae4xScene.archSpec.vae_downsample_factor).toBe(4)
+    const vae4xTimeline = vae4xScene.buildFlowTimeline({ prompt: 'cat', preset: 3, selectedLayer: 0, selectedVisionLayer: 0 })
+    const hasH4 = vae4xTimeline.some(s => s.tensorShape.includes('H/4') || s.formula.includes('H/4'))
+    expect(hasH4).toBe(true)
   })
 
   it('keeps single CompiledModelScene consistent across Layer switches, Focus Mode & 4-mode export', () => {

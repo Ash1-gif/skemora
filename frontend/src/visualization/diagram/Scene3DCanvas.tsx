@@ -700,6 +700,22 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
     [atlas, activeHeadScope, effectiveSelectedHead, effectiveKvGroupFilter],
   )
 
+  // Clear cross-tower head pin/selection whenever walkthrough or selection switches attention towers.
+  useEffect(() => {
+    if (pinnedScopePrefix && activeHeadScope && activeHeadScope.prefix !== pinnedScopePrefix) {
+      setSelectedHead(null)
+      setKvGroupFilter(null)
+      setPinnedScopePrefix(null)
+      setHeadWindow({ start: 0, prefix: null })
+    }
+  }, [pinnedScopePrefix, activeHeadScope])
+
+  // Clear stale hover tooltips and WebGL cell markers whenever the drawn Z-fan window shifts.
+  useEffect(() => {
+    setHover(null)
+    if (engineRef.current) engineRef.current.hover = null
+  }, [headWindow.start, headWindow.prefix])
+
   const applyHeadSelection = (nextHead: number | null, nextGroup: number | null, explicitPrefix?: string | null) => {
     const scope =
       explicitPrefix && atlas.headScopes?.[explicitPrefix]
@@ -716,14 +732,16 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
         ? Math.floor(Math.max(0, Math.min(scope.totalHeads - 1, nextHead)) / Math.max(1, scope.groupSize))
         : nextGroup
     const nextStart = computeHeadWindowStart(nextHead, resolvedGroup, scope)
+    const nextPin = nextHead != null || resolvedGroup != null ? scope.prefix : null
     setSelectedHead(nextHead)
     setKvGroupFilter(resolvedGroup)
-    setPinnedScopePrefix(nextHead != null || resolvedGroup != null ? scope.prefix : null)
-    setHeadWindow(prev =>
-      prev.start === nextStart && prev.prefix === (nextHead != null || resolvedGroup != null ? scope.prefix : null)
-        ? prev
-        : { start: nextStart, prefix: nextHead != null || resolvedGroup != null ? scope.prefix : null },
-    )
+    setPinnedScopePrefix(nextPin)
+    setHeadWindow(prev => {
+      if (prev.start === nextStart && prev.prefix === nextPin) return prev
+      setHover(null)
+      if (engineRef.current) engineRef.current.hover = null
+      return { start: nextStart, prefix: nextPin }
+    })
   }
   const applyHeadSelectionRef = useRef(applyHeadSelection)
   applyHeadSelectionRef.current = applyHeadSelection
@@ -1280,7 +1298,7 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
                 addThread(pa, tmpB, (now / 900) % 1)
               }
               if (B?.mat) {
-                if (f.kind === 'attn' || f.kind === 'context') {
+                if (f.kind === 'attn') {
                   if (B.blk.tokenAxis) {
                     const nB = tokenCount(B.blk)
                     const kIdx = Math.min(nB - 1, Math.floor(featPos * nB))
@@ -1289,6 +1307,11 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
                     const pb = B.blk.tokenAxis === 'x' ? frontPoint(B.blk, kPos, 0.5, new THREE.Vector3()) : frontPoint(B.blk, 0.5, kPos, new THREE.Vector3())
                     addThread(pb, tmpB, ((now / 900) + 0.5) % 1)
                   }
+                } else if (f.kind === 'context') {
+                  const featAxis: 0 | 1 = B.blk.tokenAxis === 'y' ? 0 : 1
+                  ;(B.mat.uniforms.uBandB.value as THREE.Vector4).set(featAxis, featPos, 0, 1)
+                  const pb = featAxis === 0 ? frontPoint(B.blk, featPos, 0.5, new THREE.Vector3()) : frontPoint(B.blk, 0.5, featPos, new THREE.Vector3())
+                  addThread(pb, tmpB, ((now / 900) + 0.5) % 1)
                 } else if (f.kind === 'matmul') {
                   const axis: 0 | 1 = rt.blk.tokenAxis === 'y' ? 0 : 1
                   ;(B.mat.uniforms.uBandB.value as THREE.Vector4).set(axis, featPos, 0, 1)

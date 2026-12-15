@@ -12,21 +12,26 @@ import { buildSoftmaxAttention3D } from '../attention/atlas3d'
 export function buildMlaAttention3D(ctx: LayerCtx, ln1: AtlasBlock, top: number): MixerResult {
   const res = buildSoftmaxAttention3D(ctx, ln1, top)
   const { b, WT, sk, p, fH, wR, cfg } = ctx
+  const ropePairs: Array<{ dst: string; a: string }> = []
+  const latentPairs: Array<{ dst: string; a: string; b: string }> = []
+  const upPairs: Array<{ dst: string; a: string }> = []
+
+  for (let s = cfg.headsShown - 1; s >= 0; s--) {
+    const hp = `${p}h${s}_`
+    const hq = b.blockById.get(`${hp}q`)
+    const hk = b.blockById.get(`${hp}k`)
+    const hv = b.blockById.get(`${hp}v`)
+    const hwq = b.blockById.get(`${hp}wq`)
+    if (hq && hk) ropePairs.push({ dst: hq.id, a: hq.id }, { dst: hk.id, a: hk.id })
+    if (hq && hwq) latentPairs.push({ dst: hq.id, a: ln1.id, b: hwq.id })
+    if (hk && hv) upPairs.push({ dst: hk.id, a: hk.id }, { dst: hv.id, a: hv.id })
+  }
+
+  if (ropePairs.length > 0) b.flow(sk('rope'), 'map', ropePairs)
+  if (latentPairs.length > 0) b.flow(sk('mla_latent_proj'), 'matmul', latentPairs)
+  if (upPairs.length > 0) b.flow(sk('mla_up_proj'), 'map', upPairs)
+
   const h0q = b.blockById.get(`${p}h0_q`)
-  const h0k = b.blockById.get(`${p}h0_k`)
-  const h0v = b.blockById.get(`${p}h0_v`)
-  const h0wq = b.blockById.get(`${p}h0_wq`)
-
-  if (h0q && h0k) {
-    b.flow(sk('rope'), 'map', [{ dst: h0q.id, a: h0q.id }, { dst: h0k.id, a: h0k.id }])
-  }
-  if (h0q && h0wq) {
-    b.flow(sk('mla_latent_proj'), 'matmul', [{ dst: h0q.id, a: ln1.id, b: h0wq.id }])
-  }
-  if (h0k && h0v) {
-    b.flow(sk('mla_up_proj'), 'map', [{ dst: h0k.id, a: h0k.id }, { dst: h0v.id, a: h0v.id }])
-  }
-
   if (h0q) {
     b.text({
       id: `${p}mla_badge`,

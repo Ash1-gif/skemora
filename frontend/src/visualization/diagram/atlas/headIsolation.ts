@@ -53,26 +53,35 @@ export function resolveActiveHeadScope(
     Boolean(selectedNodeId && /(?:attn|attention|qkv|qk_norm|rope|softmax|scores|q_proj|k_proj|v_proj)/i.test(selectedNodeId))
   if (!inspectingAttn) return null
 
-  if (explicitPrefix && atlas.headScopes[explicitPrefix]) {
-    return atlas.headScopes[explicitPrefix]
-  }
-
+  let stageScope: AtlasHeadScope | null = null
   if (stageId) {
     const flow = atlas.flows.get(stageId)
     if (flow) {
       for (const id of flow.focus) {
         const blk = atlas.blockById.get(id)
         if (blk?.headPrefix && atlas.headScopes[blk.headPrefix]) {
-          return atlas.headScopes[blk.headPrefix]
+          stageScope = atlas.headScopes[blk.headPrefix]
+          break
         }
       }
     }
-    const wantVision = stageId.startsWith('vision_')
-    const byStream = scopes.find(s => (wantVision ? s.stream === 'vision' : s.stream === 'text'))
-    if (byStream) return byStream
+    if (!stageScope) {
+      const wantVision = stageId.startsWith('vision_')
+      stageScope = scopes.find(s => (wantVision ? s.stream === 'vision' : s.stream === 'text')) ?? null
+    }
+  } else if (selectedNodeId) {
+    const wantVision = selectedNodeId.startsWith('vision_')
+    stageScope = scopes.find(s => (wantVision ? s.stream === 'vision' : s.stream === 'text')) ?? null
   }
 
-  return scopes[0] ?? null
+  if (explicitPrefix && atlas.headScopes[explicitPrefix]) {
+    const pinnedScope = atlas.headScopes[explicitPrefix]
+    if (!stageScope || pinnedScope.stream === stageScope.stream) {
+      return pinnedScope
+    }
+  }
+
+  return stageScope ?? scopes[0] ?? null
 }
 
 export function computeHeadWindowStart(
@@ -214,7 +223,7 @@ export function filterPairsForIsolation(
     return d.kvGroup === iso.activeGroup
   })
 
-  if (filtered.length === 0) return pairs
+  if (filtered.length === 0) return []
 
   // Ensure the isolated query head leads activePairs (and remap ghost KV operands to concrete K_g/V_g owner).
   const prioritized = [...filtered].sort((a, b) => {

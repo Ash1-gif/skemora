@@ -485,4 +485,24 @@ describe('Per-head Q/K/V isolation & GQA group filter (Issue #13)', () => {
     expect(formatSoftmaxCellDetail(smBlk, 0, 2, shiftedAtlas.columnLabels)).toContain('masked = 0')
     expect(formatSoftmaxCellDetail(smBlk, 2, 1, shiftedAtlas.columnLabels)).toContain('active softmax weight')
   })
+
+  it('invalidates cross-tower pins on VLM stage switches, avoids restoring empty filtered pairs, and binds MLA across all headsShown', () => {
+    const { atlas: vlmAtlas } = build(spec('Qwen/Qwen2.5-VL-7B-Instruct'), 3, 0)
+    // Pinning vL0_ is valid on vision attention, but automatically discarded when advancing to text attention.
+    expect(resolveActiveHeadScope(vlmAtlas, 'vision_attn_scores_softmax', null, 3, 'vL0_')?.prefix).toBe('vL0_')
+    expect(resolveActiveHeadScope(vlmAtlas, 'attn_scores_softmax', null, 3, 'vL0_')?.prefix).toBe('tL0_')
+
+    const { atlas: mlaAtlas } = build(spec('deepseek-ai/DeepSeek-V2-Lite'), 3, 0)
+    const latentFlow = mlaAtlas.flows.get('mla_latent_proj')!
+    const upFlow = mlaAtlas.flows.get('mla_up_proj')!
+    expect(latentFlow.pairs.map(p => p.dst)).toContain('tL0_h1_q')
+    expect(upFlow.pairs.map(p => p.dst)).toContain('tL0_h1_k')
+
+    const mlaScope = mlaAtlas.headScopes!['tL0_']
+    const iso1 = resolveHeadIsolation(mlaAtlas, mlaScope, 1, null)
+    expect(filterPairsForIsolation(latentFlow.pairs, iso1, mlaAtlas.blockById).map(p => p.dst)).toEqual(['tL0_h1_q'])
+    expect(
+      filterPairsForIsolation([{ dst: 'tL0_h0_q', a: 'tL0_ln1', b: 'tL0_h0_wq' }], iso1, mlaAtlas.blockById),
+    ).toEqual([])
+  })
 })

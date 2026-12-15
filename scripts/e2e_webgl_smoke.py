@@ -305,10 +305,14 @@ def main() -> int:
             head_filter.get_by_role("button", name="All").click()
             assert head_select.input_value() == "all" and group_select.input_value() == "all"
             assert "Step " in tour.locator(".inference-step-counter").inner_text()
+            before_counter = tour.locator(".inference-step-counter").inner_text().strip()
             assert tour.get_by_text("Live Tensor Execution").count() == 0
             tour.get_by_role("tab", name="Step cards").click()
             page.wait_for_timeout(200)
-            assert "Step " in tour.locator(".inference-step-counter").inner_text(), "Views must share one step index"
+            after_counter = tour.locator(".inference-step-counter").inner_text().strip()
+            assert after_counter == before_counter, (
+                f"Views must share one step index: {before_counter!r} != {after_counter!r}"
+            )
             tour.locator(".sc-visual svg").wait_for(state="visible", timeout=4000)
             assert tour.get_by_text("Watch in 3D").count() == 0
             tour.get_by_role("button", name="Close").first.click()

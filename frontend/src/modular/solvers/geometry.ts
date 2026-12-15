@@ -1963,3 +1963,138 @@ export function solveComposableDagLayout(
     structuralContainers: structuralContainers.length > 0 ? structuralContainers : undefined,
   }
 }
+
+export function mountDeclarativeSideBranches(
+  layout: DiagramLayout,
+  spec: ArchSpec,
+  state: WorkspaceState
+): DiagramLayout {
+  const branches = spec.side_branches
+  if (!branches || branches.length === 0 || state.focusedNodeId || layout.rootNodes.length === 0) {
+    return layout
+  }
+
+  const L = state.selectedLayer || 0
+  const allNodes = new Map(layout.allNodes)
+  const rootNodes = [...layout.rootNodes]
+  const skipRails = [...(layout.skipRails ?? [])]
+  const placedBoxes: Array<{ x: number; y: number; w: number; h: number }> = rootNodes.map(n => ({
+    x: n.x,
+    y: n.y,
+    w: n.width,
+    h: n.height,
+  }))
+  for (const ins of layout.magnifiedInsets ?? []) {
+    placedBoxes.push({ x: ins.x, y: ins.y, w: ins.width, h: ins.height })
+  }
+
+  let nextWidth = layout.width
+  let nextHeight = layout.height
+
+  const pickAnchor = (attachTo: string): LayoutedNode => {
+    const direct = allNodes.get(attachTo)
+    if (direct) return direct
+    if (attachTo === 'head') {
+      return (
+        allNodes.get('lm_head') ??
+        allNodes.get('final_norm') ??
+        allNodes.get('vision_head') ??
+        rootNodes[0]
+      )
+    }
+    if (attachTo === 'stem') {
+      return (
+        allNodes.get('embed_tokens') ??
+        allNodes.get('tokens_io') ??
+        allNodes.get('vision_patch_embed') ??
+        rootNodes[rootNodes.length - 1]
+      )
+    }
+    if (attachTo === 'backbone') {
+      return (
+        allNodes.get(`layer_${L}_attention`) ??
+        allNodes.get(`layer_${L}_moe`) ??
+        allNodes.get(`layer_${L}_ffn`) ??
+        rootNodes[Math.floor(rootNodes.length / 2)]
+      )
+    }
+    return rootNodes[0]
+  }
+
+  for (const br of branches) {
+    const branchId = `branch_${br.id}`
+    if (allNodes.has(branchId)) continue
+
+    const anchor = pickAnchor(br.attachTo)
+    const w = 248
+    const h = 70
+    const targetY = Math.max(96, Math.round(anchor.y + anchor.height / 2 - h / 2))
+
+    // Find a right-side X lane that clears every existing node and magnified inset in this Y band
+    let minRightInBand = Math.max(anchor.rightX, (layout.outerContainer?.x ?? 0) + (layout.outerContainer?.w ?? 0))
+    for (const box of placedBoxes) {
+      const yOverlap = !(box.y + box.h + 14 < targetY || box.y - 14 > targetY + h)
+      if (yOverlap) {
+        minRightInBand = Math.max(minRightInBand, box.x + box.w)
+      }
+    }
+    const boxX = Math.max(anchor.rightX + 58, minRightInBand + 48)
+    let boxY = targetY
+    while (
+      placedBoxes.some(
+        b =>
+          !(b.x + b.w + 12 < boxX || b.x - 12 > boxX + w || b.y + b.h + 12 < boxY || b.y - 12 > boxY + h),
+      )
+    ) {
+      boxY += h + 18
+    }
+
+    const semNode: SemanticNode = {
+      id: branchId,
+      kind: br.attachTo === 'head' ? 'lm_head' : 'structural_module',
+      label: br.label,
+      sublabel: br.sublabel,
+      badge: br.badge ?? 'BRANCH',
+      component: br.attachTo === 'head' ? 'head' : 'text',
+      params: null,
+      verified_params: null,
+      estimated_params: null,
+      param_source: 'config_estimate',
+      shape_str: `[1, S, ${spec.hidden_size || 768}]`,
+      is_expandable: false,
+      default_detail_level: 1,
+      description: br.narration ?? br.sublabel ?? br.label,
+    }
+
+    const layouted = makeLayouted(semNode, boxX + w / 2, boxY, w, h)
+    rootNodes.push(layouted)
+    allNodes.set(branchId, layouted)
+    placedBoxes.push({ x: boxX, y: boxY, w, h })
+
+    const route: RailRoute = {
+      kind: 'branch',
+      fromId: anchor.id,
+      toId: branchId,
+      fromX: anchor.rightX,
+      fromY: anchor.y + anchor.height / 2,
+      railX: Math.round((anchor.rightX + boxX) / 2),
+      toX: boxX,
+      toY: boxY + h / 2,
+      label: br.badge ?? br.id,
+      style: 'dashed',
+    }
+    skipRails.push(railRouteToSkipRail(route))
+    nextWidth = Math.max(nextWidth, boxX + w + 48)
+    nextHeight = Math.max(nextHeight, boxY + h + 48)
+  }
+
+  return {
+    ...layout,
+    width: nextWidth,
+    height: nextHeight,
+    viewBox: `0 0 ${nextWidth} ${nextHeight}`,
+    rootNodes,
+    allNodes,
+    skipRails: skipRails.length > 0 ? skipRails : undefined,
+  }
+}

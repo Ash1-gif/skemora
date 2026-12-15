@@ -10,6 +10,7 @@
  */
 import { classifyDomainArchitecture } from './domainClassifier'
 import { getShowcaseIndexEntry, resolveShowcaseSpecSync } from '../custom/registry'
+import { matchDeclarativeArchitecture } from '../grammar'
 import type { DetectionResult, ModelEvidence } from './types'
 
 export function inferArchetypeIdFromEvidence(
@@ -71,12 +72,49 @@ export function inferArchetypeIdFromEvidence(
 }
 
 export function detectArchitectureFromEvidence(evidence: ModelEvidence): DetectionResult {
+  const alg = evidence.algebra
+  const hasExplicitCfgStructure = Boolean(
+    evidence.rawConfig?.hidden_size ||
+      evidence.rawConfig?.d_model ||
+      evidence.rawConfig?.n_embd ||
+      evidence.rawConfig?.text_config ||
+      evidence.rawConfig?.llm_config ||
+      evidence.rawConfig?.vision_config ||
+      evidence.rawConfig?.encoder ||
+      evidence.rawConfig?.decoder ||
+      evidence.modelIndex ||
+      Object.keys(evidence.subConfigs).length > 0,
+  )
+  const day0AlgebraCfg =
+    !hasExplicitCfgStructure &&
+    evidence.schedule.layerCount > 0 &&
+    alg.hiddenSize &&
+    alg.numLayers > 0 &&
+    (alg.numAttentionHeads || alg.intermediateSize || alg.inferredMla)
+      ? {
+          model_type: alg.inferredMla
+            ? 'deepseek_v3'
+            : alg.routedExperts && alg.routedExperts > 1
+              ? 'mixtral'
+              : 'llama',
+          hidden_size: alg.hiddenSize,
+          num_hidden_layers: alg.numLayers,
+          ...(alg.numAttentionHeads ? { num_attention_heads: alg.numAttentionHeads } : {}),
+          ...(alg.numKvHeads ? { num_key_value_heads: alg.numKvHeads } : {}),
+          ...(alg.headDim ? { head_dim: alg.headDim } : {}),
+          ...(alg.intermediateSize ? { intermediate_size: alg.intermediateSize } : {}),
+          vocab_size: alg.vocabSize ?? 32000,
+        }
+      : null
+
   const effectiveCfg =
-    evidence.rawConfig ??
-    evidence.subConfigs.transformer ??
-    evidence.subConfigs.text_config ??
-    evidence.subConfigs.vision_config ??
-    {}
+    day0AlgebraCfg
+      ? { ...(evidence.rawConfig ?? {}), ...day0AlgebraCfg }
+      : evidence.rawConfig ??
+        evidence.subConfigs.transformer ??
+        evidence.subConfigs.text_config ??
+        evidence.subConfigs.vision_config ??
+        {}
 
   const { classification, matchedEntry, perLayerSchedule } = classifyDomainArchitecture({
     modelId: evidence.repoId,
@@ -90,6 +128,7 @@ export function detectArchitectureFromEvidence(evidence: ModelEvidence): Detecti
   })
   const showcaseHit = getShowcaseIndexEntry(evidence.repoId)
   const customSpec = resolveShowcaseSpecSync(evidence.repoId)
+  const declHit = matchDeclarativeArchitecture(evidence)
 
   const subfamilyId = matchedEntry?.id ?? classification.subfamilyId
   const usesNative = Boolean(matchedEntry?.usesNativeTransformerRenderer)
@@ -120,6 +159,7 @@ export function detectArchitectureFromEvidence(evidence: ModelEvidence): Detecti
     subfamilyTitle: matchedEntry?.title ?? classification.subfamilyLabel,
     domainFamily: classification.domainFamily,
     ...(showcaseHit ? { customShowcaseId: showcaseHit.id } : {}),
+    ...(declHit ? { declarativeArchId: declHit.id } : {}),
     confidence: classification.confidence,
     classification,
     perLayerSchedule: fusedSchedule,

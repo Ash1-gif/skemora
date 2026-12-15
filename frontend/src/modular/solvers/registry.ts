@@ -5,7 +5,7 @@ import type { DiagramLayout } from '../../engine/semantic/types'
 import { computeStructuralDiagramLayout } from '../../engine/structural/structuralSemantic'
 import { CYCLE_SOLVER } from './cycleSolver'
 import { DUAL_COLUMN_SOLVER } from './dualColumnSolver'
-import { findNodeById, solveFocusLayout } from './geometry'
+import { findNodeById, mountDeclarativeSideBranches, solveFocusLayout } from './geometry'
 import { HOURGLASS_SOLVER } from './hourglassSolver'
 import { MULTI_BRANCH_SOLVER } from './multiBranchSolver'
 import { SPINE_SOLVER } from './spineSolver'
@@ -47,21 +47,22 @@ export function resolveSolverIdForInput(input: LayoutSolverInput): SolverId {
 
 export function solveDiagramLayout(input: LayoutSolverInput): DiagramLayout {
   const { root, spec, state } = input
+  let baseLayout: DiagramLayout
 
   if (spec.subfamilyGraph) {
     const solverId = resolveSolverIdForInput(input)
-    return getLayoutSolver(solverId).solve(input)
-  }
-
-  if (state.focusedNodeId) {
+    baseLayout = getLayoutSolver(solverId).solve(input)
+  } else if (state.focusedNodeId) {
     const focusTarget = findNodeById(root, state.focusedNodeId)
     if (focusTarget) return solveFocusLayout(focusTarget, spec, state)
+    const solverId = resolveSolverIdForInput(input)
+    baseLayout = getLayoutSolver(solverId).solve(input)
+  } else if (spec.modality === 'structural' && spec.structural) {
+    baseLayout = computeStructuralDiagramLayout(root, spec, state)
+  } else {
+    const solverId = resolveSolverIdForInput(input)
+    baseLayout = getLayoutSolver(solverId).solve(input)
   }
 
-  if (spec.modality === 'structural' && spec.structural) {
-    return computeStructuralDiagramLayout(root, spec, state)
-  }
-
-  const solverId = resolveSolverIdForInput(input)
-  return getLayoutSolver(solverId).solve(input)
+  return mountDeclarativeSideBranches(baseLayout, spec, state)
 }

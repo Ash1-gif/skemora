@@ -39,4 +39,6 @@ export interface ChoreographyStep {
   atlasFlowId: string
   motion: MotionPrimitive
   commands: SceneCommand[]
+  noveltyScore?: 1 | 2 | 3
+  isSignatureInnovation?: boolean
 }

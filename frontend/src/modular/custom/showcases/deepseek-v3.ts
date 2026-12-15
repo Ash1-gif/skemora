@@ -17,6 +17,19 @@ const DEEPSEEK_V3_SHOWCASE: CustomShowcaseRecord = {
     'Block-wise FP8 (F8_E4M3) weights with 128x128 dequantization scales',
   ],
   accentColor: '#2563eb',
+  branches: [
+    {
+      id: 'mtp_head',
+      attachTo: 'head',
+      placement: 'side_branch',
+      blockId: 'block.io',
+      label: 'MTP Lookahead Head (D=1)',
+      badge: 'MTP',
+      sublabel: 'Predicts t+2 token in parallel with hidden + embed(t+1)',
+      narration:
+        'Multi-Token Prediction branches off the final hidden state and fuses the shifted t+1 token embedding to speculate t+2 tokens during inference.',
+    },
+  ],
   liveExplanationFocus:
     'Traces low-rank MLA KV compression, dense-to-MoE layer schedule, and auxiliary-loss-free Top-8 routing.',
   narrationOverrides: {

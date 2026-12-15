@@ -12,6 +12,7 @@ import {
   unwrapCompositeConfig,
 } from '../modular/evidence/domainClassifier'
 import { resolveShowcaseSpecSync, type CustomArchitectureSpec } from '../modular/custom/registry'
+import type { DeclarativeBranchSpec } from '../modular/grammar/types'
 import {
   DUAL_ENCODER_ARCHITECTURES,
   ENCODER_ONLY_ARCH_RE,
@@ -328,6 +329,7 @@ export interface ArchSpec {
   domainClassification?: DomainClassification | null
   subfamilyGraph?: SubfamilyEngineIR | null
   customArch?: CustomArchitectureSpec | null
+  side_branches?: DeclarativeBranchSpec[]
   perLayerSchedule?: PerLayerSchedule | null
   quantization?: QuantizationInfo | null
   requires_trust_remote_code?: boolean

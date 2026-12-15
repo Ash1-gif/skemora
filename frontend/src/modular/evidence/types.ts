@@ -21,6 +21,7 @@ import type { InventoryResult } from '../../graph/tensors'
 import type { TensorInfo } from '../../graph/types'
 import type { AtlasLayout, AtlasOptions } from '../../visualization/diagram/atlas/core'
 import type { ChoreographyStep } from '../choreography/types'
+import type { DataProbe } from '../choreography/director'
 import type { BlockGraphIR } from '../graph/types'
 
 export type ProvenanceTag = 'verified_safetensors' | 'config_json' | 'inferred'
@@ -110,6 +111,13 @@ export interface ShapeAlgebraMetrics {
   hasAttnBias: boolean
   tiedEmbeddings: boolean
   isQuantizedFp8: boolean
+  inferredAttentionKind?: 'MHA' | 'GQA' | 'MQA' | 'MLA'
+  kvRatio?: string
+  kvCacheSavingsPct?: number
+  mlpGated?: boolean
+  mlpExpansionRatio?: number
+  inferredMla?: boolean
+  mlaCompressionRatioPct?: number
   totalVerifiedParams: number | null
   estimatedParams: number | null
 }
@@ -145,6 +153,7 @@ export interface DetectionResult {
   subfamilyTitle: string
   domainFamily: DomainFamilyId
   customShowcaseId?: string
+  declarativeArchId?: string
   confidence: ClassificationConfidence
   classification: DomainClassification
   perLayerSchedule: PerLayerSchedule
@@ -168,6 +177,8 @@ export interface CompiledModelScene {
   buildAtlas: (opts: AtlasOptions) => AtlasLayout
   buildFlowTimeline: (opts: FlowTimelineOptions) => FlowStage[]
   buildChoreography: (opts: FlowTimelineOptions) => ChoreographyStep[]
+  dataProbe: DataProbe
+  buildDataProbe: (opts?: Partial<FlowTimelineOptions>) => DataProbe
   getWalkthroughSteps: (preset: DetailPreset, selectedLayer: number, selectedVisionLayer: number) => WalkthroughStep[]
   narrateStage: (
     stage: FlowStage,

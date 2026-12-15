@@ -7,6 +7,7 @@
 import type { DomainFamilyId } from '../../engine/domains/types'
 import type { ArchSpec } from '../../engine/spec'
 import type { ArchetypeContext } from '../archetypes/types'
+import type { DeclarativeBranchSpec } from '../grammar/types'
 
 export type CustomShowcaseMode = 'polish' | 'bespoke'
 
@@ -57,6 +58,7 @@ export interface CustomShowcaseRecord {
   accentColor?: string
   leftCallouts?: Array<{ title: string; detail: string }>
   rightCallouts?: Array<{ title: string; detail: string }>
+  branches?: DeclarativeBranchSpec[]
   stageOverrides?: Record<string, CustomStageOverride>
   liveExplanationFocus?: string
   narrationOverrides?: Record<

@@ -6,7 +6,7 @@ import { AtlasBuilder, GAP_X, GAP_Y, featLen, fmtNum, seqLen, type AtlasBlock, t
 import { textLayerCfg, visionLayerCfg } from './layerConfig'
 import { buildLayerStack } from './layer'
 import { resolveProjector, resolveVision } from './plugins'
-import { buildEncoderMemoryOutput, buildTextInput, buildTextOutput } from './sections'
+import { appendAtlasSideBranches, buildEncoderMemoryOutput, buildTextInput, buildTextOutput } from './sections'
 import { buildStructuralAtlas } from './structuralAtlas'
 import { buildComposableAtlas } from './composableAtlas'
 import './builtins'
@@ -244,6 +244,12 @@ export function buildModelAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasLayout
       heroIds.push(leftOut.id)
     }
   }
+
+  appendAtlasSideBranches(b, spec, {
+    stem: b.blockById.get('embed') ?? b.blockById.get('w_e') ?? b.blocks[0],
+    backbone: b.blocks[Math.floor(b.blocks.length / 2)],
+    head: b.blockById.get('ln_f') ?? b.blockById.get('logits') ?? b.blocks[b.blocks.length - 1],
+  })
 
   // Stage membership per block.
   for (const [stage, f] of b.flows) {

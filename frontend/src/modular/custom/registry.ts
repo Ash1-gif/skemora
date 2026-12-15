@@ -79,9 +79,18 @@ export function applyCustomShowcaseToSpec(
   ctx?: ArchetypeContext
 ): ArchSpec {
   if (!showcase) return spec
+  const mergedBranches = showcase.branches?.length
+    ? [
+        ...(spec.side_branches ?? []).filter(
+          existing => !showcase.branches!.some(b => b.id === existing.id),
+        ),
+        ...showcase.branches,
+      ]
+    : spec.side_branches
   let next: ArchSpec = {
     ...spec,
     customArch: showcaseToCustomSpec(showcase),
+    ...(mergedBranches?.length ? { side_branches: mergedBranches } : {}),
   }
   if (showcase.mode === 'bespoke' && showcase.customBuild && ctx) {
     next = { ...next, ...showcase.customBuild(ctx) }

@@ -10,6 +10,7 @@ import type { ArchSpec, ModelModality, VisionSpec } from '../../engine/spec'
 import type { TensorInfo } from '../../graph/types'
 import type { BlockScheduleIR } from '../evidence/types'
 import type { SolverId } from '../solvers/types'
+import type { DeclarativeBranchSpec } from '../grammar/types'
 
 export type BlockTowerRole =
   | 'vision'
@@ -180,6 +181,7 @@ export interface BlockGraphIR {
   domainClassification?: DomainClassification | null
   subfamilyGraph?: SubfamilyEngineIR | null
   perLayerSchedule?: PerLayerSchedule | null
+  sideBranches?: DeclarativeBranchSpec[]
 }
 
 export interface BlockGraphValidationResult {

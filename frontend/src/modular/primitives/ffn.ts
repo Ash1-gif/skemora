@@ -5,6 +5,7 @@
  */
 import type { FlowStage } from '../../engine/semantic/flowSimulation'
 import type { StageNarration } from '../../visualization/diagram/scene3dNarration'
+import { buildMoeRoutingForSpec, moeBlock } from '../blocks/moe'
 import type { ComponentPrimitive } from './types'
 
 export const MLP_PRIMITIVE: ComponentPrimitive = {
@@ -48,28 +49,23 @@ export const MOE_PRIMITIVE: ComponentPrimitive = {
       return {
         ...stage,
         subtitle: `Top-${m.experts_per_tok} of ${m.num_experts} routed${m.shared_experts ? ` + ${m.shared_experts} shared` : ''} (d_ff=${m.moe_intermediate_size.toLocaleString()})`,
-        moeRouting:
-          stage.moeRouting ?? {
-            numExperts: m.num_experts,
-            expertsPerTok: m.experts_per_tok,
-            activeExperts: Array.from({ length: Math.min(8, m.experts_per_tok) }, (_, i) => (i * 17) % m.num_experts),
-            gateWeights: Array.from({ length: Math.min(8, m.experts_per_tok) }, (_, i) =>
-              Number((1 / (i + 1.5)).toFixed(2))
-            ),
-            sharedExperts: m.shared_experts,
-            sharedIntermediateSize: m.shared_expert_intermediate_size ?? undefined,
-          },
+        moeRouting: stage.moeRouting ?? buildMoeRoutingForSpec(ctx.spec, ctx.selectedLayer, ''),
       }
     }
     return stage
   },
   narrate(stage, base, ctx): StageNarration {
-    if (!ctx.spec.moe || (stage.id !== 'moe_router' && stage.id !== 'moe_experts')) return base
-    const m = ctx.spec.moe
-    const activePct = ((m.experts_per_tok / Math.max(1, m.num_experts)) * 100).toFixed(1)
-    return {
-      ...base,
-      analogy: `Top-${m.experts_per_tok}/${m.num_experts} sparse routing activates only ${activePct}% of routed FFN experts per token${m.shared_experts ? ` plus ${m.shared_experts} always-on shared expert(s)` : ''}.`,
-    }
+    if (stage.id !== 'moe_router' && stage.id !== 'moe_experts') return base
+    const detected = moeBlock.detect({ spec: ctx.spec, layerIdx: ctx.layer }) ?? moeBlock.detect({ spec: ctx.spec })
+    if (!detected) return base
+    return (
+      moeBlock.narrateStage?.(detected, stage, {
+        spec: ctx.spec,
+        tokens: ctx.tokens,
+        grid: null,
+        layer: ctx.layer,
+        visionLayer: ctx.visionLayer,
+      }) ?? base
+    )
   },
 }

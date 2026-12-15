@@ -31,6 +31,12 @@ export default defineConfig({
             return 'engine-core'
           }
           if (
+            (id.includes('/src/modular/blocks/') || id.includes('\\src\\modular\\blocks\\')) &&
+            !id.includes('atlas3d')
+          ) {
+            return 'modular-blocks'
+          }
+          if (
             (id.includes('/src/modular/compiler') ||
               id.includes('/src/modular/evidence/') ||
               id.includes('/src/modular/primitives/') ||

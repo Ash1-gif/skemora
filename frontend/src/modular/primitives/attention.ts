@@ -5,6 +5,7 @@
  */
 import type { FlowStage } from '../../engine/semantic/flowSimulation'
 import type { StageNarration } from '../../visualization/diagram/scene3dNarration'
+import { mlaBlock } from '../blocks/mla'
 import type { ComponentPrimitive } from './types'
 
 const ATTN_STAGE_IDS = new Set([
@@ -118,12 +119,16 @@ export const MLA_PRIMITIVE: ComponentPrimitive = {
     return stage
   },
   narrate(stage, base, ctx): StageNarration {
-    if (stage.id !== 'mla_latent_proj') return base
-    const mla = ctx.spec.attention?.mla
-    if (!mla) return base
-    return {
-      ...base,
-      analogy: `Joint KV compression stores ${mla.kv_lora_rank + mla.qk_rope_head_dim} dims/layer instead of 2 x ${ctx.spec.attention.num_heads} x ${mla.v_head_dim}, shrinking KV cache across ${ctx.spec.num_layers} layers.`,
-    }
+    const detected = mlaBlock.detect({ spec: ctx.spec, layerIdx: ctx.layer })
+    if (!detected) return base
+    return (
+      mlaBlock.narrateStage?.(detected, stage, {
+        spec: ctx.spec,
+        tokens: ctx.tokens,
+        grid: null,
+        layer: ctx.layer,
+        visionLayer: ctx.visionLayer,
+      }) ?? base
+    )
   },
 }

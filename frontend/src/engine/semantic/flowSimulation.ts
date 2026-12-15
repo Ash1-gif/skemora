@@ -2,6 +2,7 @@ import { deltaSteps } from './delta'
 import { tableAt, deltaAt, usesRope } from '../spec'
 import { isLayerMoe, type ArchSpec, type VisionSpec, type ProjectorSpec } from '../spec'
 import { compileBlockGraphFromSpec, findBlockTower } from '../../modular/graph'
+import { buildMoeRoutingForSpec, runBlockFlowStagesForRole } from '../../modular/blocks'
 import { buildComposableFlowTimeline } from '../domains/composableRenderer'
 import type { RichFlowStepMeta } from '../domains/types'
 import type { DetailPreset, DiagramLayout, SemanticNode } from './types'
@@ -413,36 +414,7 @@ function buildAttentionMatrix(opts: {
 
 function buildMoeRouting(spec: ArchSpec, layerIdx: number, prompt: string): FlowMoeRouting | undefined {
   if (!isLayerMoe(spec, layerIdx) || !spec.moe) return undefined
-  const numExperts = spec.moe.num_experts
-  const expertsPerTok = Math.min(numExperts, Math.max(1, spec.moe.experts_per_tok))
-  const seed = fnv1a32(`${spec.name}:${layerIdx}:${prompt}`)
-
-  const scored: { idx: number; score: number }[] = []
-  for (let e = 0; e < numExperts; e++) {
-    const h = fnv1a32(`${seed}:expert:${e}`)
-    scored.push({ idx: e, score: (h % 10000) / 2500 })
-  }
-  scored.sort((a, b) => b.score - a.score)
-  const top = scored.slice(0, expertsPerTok)
-
-  const maxScore = top[0]?.score ?? 0
-  const exps = top.map(t => Math.exp(t.score - maxScore))
-  const sum = exps.reduce((a, b) => a + b, 0) || 1
-
-  const sharedExperts = spec.moe.shared_experts || undefined
-  const sharedIntermediateSize =
-    sharedExperts && sharedExperts > 0
-      ? spec.moe.shared_expert_intermediate_size || spec.moe.moe_intermediate_size || spec.intermediate_size
-      : undefined
-
-  return {
-    numExperts,
-    expertsPerTok,
-    activeExperts: top.map(t => t.idx),
-    gateWeights: exps.map(e => e / sum),
-    sharedExperts,
-    sharedIntermediateSize,
-  }
+  return buildMoeRoutingForSpec(spec, layerIdx, prompt)
 }
 
 function buildTextPredictions(prompt: string, spec: ArchSpec): FlowPrediction[] {
@@ -1325,83 +1297,33 @@ function buildDecoderLayerAndHeadStages(opts: {
       })
     })
   } else if (spec.attention.kind === 'MLA' && spec.attention.mla && !isCrossLayer) {
-    const m = spec.attention.mla
-    const qkDim = m.qk_nope_head_dim + m.qk_rope_head_dim
-    attnDetailStages.push(
+    const mlaStages = runBlockFlowStagesForRole(
+      'attention',
+      { spec, layerIdx: L },
       {
-        id: 'mla_latent_proj',
-        title: 'MLA Low-Rank Latent Compression',
-        subtitle: `Compresses KV to c_KV[${m.kv_lora_rank}] + k_rope[${m.qk_rope_head_dim}]`,
-        formula: 'c_KV, k_rope = kv_a_proj(x); c_Q = q_a_proj(x)',
-        role: 'weights',
-        targetNodeIds: resolver.pick([`layer_${L}_qa`, `layer_${L}_qa_norm`, `layer_${L}_kva`, `layer_${L}_kva_norm`], [attnId]),
-        edgeFlowFromIds: spec.norm_mode === 'post' ? incomingNodeIds : resolver.pick([norm1Id]),
-        edgeFlowToIds: resolver.pick([`layer_${L}_qb`, `layer_${L}_kvb`, attnId]),
-        tensorShape: `[1, ${S}, ${m.kv_lora_rank + m.qk_rope_head_dim}]`,
-        minPreset: 2,
-      },
-      {
-        id: 'mla_up_proj',
-        title: 'MLA Head Up-Projection',
-        subtitle: `Expands latents into ${qHeads} heads (d_nope=${m.qk_nope_head_dim}, d_v=${m.v_head_dim})`,
-        formula: 'Q = q_b_proj(Norm(c_Q)), [K_nope, V] = kv_b_proj(Norm(c_KV))',
-        role: 'weights',
-        targetNodeIds: resolver.pick([`layer_${L}_qb`, `layer_${L}_kvb`], [attnId]),
-        edgeFlowFromIds: resolver.pick([`layer_${L}_qa_norm`, `layer_${L}_kva_norm`], [attnId]),
-        edgeFlowToIds: resolver.pick([`layer_${L}_decoupled_rope`, `layer_${L}_attn_scores`, attnId]),
-        tensorShape: `[1, ${qHeads}, ${S}, ${qkDim}]`,
-        minPreset: 2,
-      },
-      {
-        id: 'rope',
-        title: 'Decoupled RoPE (q_rope, k_rope)',
-        subtitle: `Rotates d_rope=${m.qk_rope_head_dim} (theta=${spec.rope_theta ?? 10000})`,
-        formula: 'q_rope = R(m) · q_rope, k_rope = R(m) · k_rope',
-        role: 'activation',
-        targetNodeIds: resolver.pick([`layer_${L}_decoupled_rope`], [attnId]),
-        edgeFlowFromIds: resolver.pick([`layer_${L}_qb`, `layer_${L}_kva`], [attnId]),
-        edgeFlowToIds: resolver.pick([`layer_${L}_attn_scores`, attnId]),
-        tensorShape: `[1, ${qHeads}, ${S}, ${m.qk_rope_head_dim}]`,
-        minPreset: 2,
-      },
-      {
-        id: 'attn_scores_softmax',
-        title: 'Causal Mask + Softmax',
-        subtitle: `Upper triangle masked to 0 [${qHeads}, ${S}, ${S}]`,
-        formula: `Softmax((Q·K^T) / sqrt(${qkDim}) + M_causal)`,
-        role: 'aggregate',
-        targetNodeIds: resolver.pick([`layer_${L}_attn_scores`, `layer_${L}_softmax`], [attnId]),
-        edgeFlowFromIds: resolver.pick([`layer_${L}_decoupled_rope`], [attnId]),
-        edgeFlowToIds: resolver.pick([`layer_${L}_attn_ctx`, attnId]),
-        tensorShape: `[1, ${qHeads}, ${S}, ${S}]`,
+        spec,
+        layerIdx: L,
+        preset: 3,
+        stagePrefix: '',
+        activeMask: maskKind,
+        hasRope: true,
+        isEncoder,
+        kvBytes: null,
+        seqLen: S,
         attentionMatrix: attnMatrix,
-        minPreset: 3,
+        resolveIds: (candidates, fallback) => resolver.pick(candidates, fallback),
+        norm1Ids: resolver.pick([norm1Id]),
+        res1Ids: resolver.pick([res1Id]),
+        incomingIds: spec.norm_mode === 'post' ? incomingNodeIds : resolver.pick([norm1Id]),
+        postAttnNormIds: resolver.pick([postAttnNormId]),
+        norm2Ids: resolver.pick([norm2Id]),
+        res2Ids: resolver.pick([res2Id]),
+        postFfnNormIds: resolver.pick([postFfnNormId]),
+        attnNodeId: attnId,
+        ffnNodeId: ffnId,
       },
-      {
-        id: 'attn_context',
-        title: 'MLA Value Aggregation',
-        subtitle: `Weighted sum over ${qHeads} V heads`,
-        formula: 'Context = Softmax_scores · V',
-        role: 'activation',
-        targetNodeIds: resolver.pick([`layer_${L}_attn_ctx`], [attnId]),
-        edgeFlowFromIds: resolver.pick([`layer_${L}_softmax`], [attnId]),
-        edgeFlowToIds: resolver.pick([`layer_${L}_o_proj`, attnId]),
-        tensorShape: `[1, ${S}, ${qHeads * m.v_head_dim}]`,
-        minPreset: 3,
-      },
-      {
-        id: 'o_proj',
-        title: 'Output Projection (o_proj)',
-        subtitle: `${qHeads * m.v_head_dim} -> ${H}`,
-        formula: 'O = Context · W_o',
-        role: 'weights',
-        targetNodeIds: resolver.pick([`layer_${L}_o_proj`], [attnId]),
-        edgeFlowFromIds: resolver.pick([`layer_${L}_attn_ctx`], [attnId]),
-        edgeFlowToIds: resolver.pick([res1Id]),
-        tensorShape: `[1, ${S}, ${H}]`,
-        minPreset: 2,
-      }
     )
+    if (mlaStages) attnDetailStages.push(...mlaStages)
   } else {
     const qkvTargets = isCrossLayer
       ? [`layer_${L}_cross_q_proj`, `layer_${L}_cross_k_proj`, `layer_${L}_cross_v_proj`]
@@ -1593,77 +1515,54 @@ function buildDecoderLayerAndHeadStages(opts: {
   const moeRouting = buildMoeRouting(spec, L, prompt)
   const actLabel = (spec.activation || 'silu').toUpperCase()
   const isGated = spec.is_gated_mlp !== false
+  const moeFlowStages =
+    isMoe && moeRouting
+      ? runBlockFlowStagesForRole(
+          'ffn',
+          { spec, layerIdx: L },
+          {
+            spec,
+            layerIdx: L,
+            preset: 3,
+            stagePrefix: '',
+            activeMask: maskKind,
+            hasRope: true,
+            isEncoder,
+            kvBytes: null,
+            seqLen: S,
+            moeRouting,
+            resolveIds: (candidates, fallback) => resolver.pick(candidates, fallback),
+            norm1Ids: resolver.pick([norm1Id]),
+            res1Ids: resolver.pick([res1Id]),
+            incomingIds: spec.norm_mode === 'post' ? incomingNodeIds : resolver.pick([norm1Id]),
+            postAttnNormIds: resolver.pick([postAttnNormId]),
+            norm2Ids: resolver.pick([norm2Id]),
+            res2Ids: resolver.pick([res2Id]),
+            postFfnNormIds: resolver.pick([postFfnNormId]),
+            attnNodeId: attnId,
+            ffnNodeId: ffnId,
+          },
+        )
+      : null
 
-  const ffnMacroStage: RawFlowStage = isMoe && moeRouting
-    ? {
-        id: 'ffn_or_moe',
-        title: `Sparse MoE (Top-${moeRouting.expertsPerTok} of ${moeRouting.numExperts})`,
-        subtitle: `Routes each token to ${moeRouting.expertsPerTok} active experts${spec.moe?.shared_experts ? ` + ${spec.moe.shared_experts} shared` : ''}`,
-        formula: `sum_{e in TopK} g_e(x) · Expert_e(x)${spec.moe?.shared_experts ? ' + Shared(x)' : ''}`,
-        role: 'weights',
-        targetNodeIds: resolver.pick([ffnId]),
-        edgeFlowFromIds: spec.norm_mode === 'post' ? resolver.pick([res1Id]) : resolver.pick([norm2Id, res1Id]),
-        edgeFlowToIds: spec.norm_mode === 'post' ? resolver.pick([norm2Id]) : resolver.pick([postFfnNormId, res2Id]),
-        tensorShape: `[1, ${S}, ${H}]`,
-        moeRouting,
-        minPreset: 1,
-      }
-    : {
-        id: 'ffn_or_moe',
-        title: isGated ? `${actLabel === 'SILU' ? 'SwiGLU' : actLabel} Feed-Forward` : '2-Layer MLP Feed-Forward',
-        subtitle: `${H} -> ${I} -> ${H}`,
-        formula: isGated
-          ? `W_down · (${actLabel}(W_gate · x) * (W_up · x))`
-          : `W_fc2 · ${actLabel}(W_fc1 · x)`,
-        role: 'weights',
-        targetNodeIds: resolver.pick([ffnId]),
-        edgeFlowFromIds: spec.norm_mode === 'post' ? resolver.pick([res1Id]) : resolver.pick([norm2Id, res1Id]),
-        edgeFlowToIds: spec.norm_mode === 'post' ? resolver.pick([norm2Id]) : resolver.pick([postFfnNormId, res2Id]),
-        tensorShape: `[1, ${S}, ${H}]`,
-        minPreset: 1,
-      }
+  const ffnMacroStage: RawFlowStage = moeFlowStages?.[0] ?? {
+    id: 'ffn_or_moe',
+    title: isGated ? `${actLabel === 'SILU' ? 'SwiGLU' : actLabel} Feed-Forward` : '2-Layer MLP Feed-Forward',
+    subtitle: `${H} -> ${I} -> ${H}`,
+    formula: isGated
+      ? `W_down · (${actLabel}(W_gate · x) * (W_up · x))`
+      : `W_fc2 · ${actLabel}(W_fc1 · x)`,
+    role: 'weights',
+    targetNodeIds: resolver.pick([ffnId]),
+    edgeFlowFromIds: spec.norm_mode === 'post' ? resolver.pick([res1Id]) : resolver.pick([norm2Id, res1Id]),
+    edgeFlowToIds: spec.norm_mode === 'post' ? resolver.pick([norm2Id]) : resolver.pick([postFfnNormId, res2Id]),
+    tensorShape: `[1, ${S}, ${H}]`,
+    minPreset: 1,
+  }
 
   const ffnDetailStages: RawFlowStage[] = []
-  if (isMoe && moeRouting) {
-    const sharedCount = spec.moe?.shared_experts ?? 0
-    const hasShared = sharedCount > 0
-    const moeI = spec.moe!.moe_intermediate_size
-    const sharedI = moeRouting.sharedIntermediateSize ?? moeI
-    const activePreview =
-      moeRouting.activeExperts.slice(0, 4).join(', ') +
-      (moeRouting.activeExperts.length > 4 ? ', ...' : '')
-
-    ffnDetailStages.push(
-      {
-        id: 'moe_router',
-        title: `MoE Router Gating (Top-${moeRouting.expertsPerTok})`,
-        subtitle: `Softmax scores over ${moeRouting.numExperts} experts -> active [${moeRouting.activeExperts.join(', ')}]`,
-        formula: `g = Softmax(TopK(x · W_router, k=${moeRouting.expertsPerTok}))`,
-        role: 'aggregate',
-        targetNodeIds: resolver.pick([`layer_${L}_router`], [ffnId]),
-        edgeFlowFromIds: resolver.pick([norm2Id]),
-        edgeFlowToIds: resolver.pick([`layer_${L}_routed_experts`, `layer_${L}_moe_expert_gate_up`, `layer_${L}_shared_experts`], [ffnId]),
-        tensorShape: `[1, ${S}, ${moeRouting.numExperts}]`,
-        moeRouting,
-        minPreset: 2,
-      },
-      {
-        id: 'moe_experts',
-        title: hasShared ? 'Active Routed & Shared Experts' : 'Active Routed Experts',
-        subtitle: `${moeRouting.expertsPerTok} active expert FFNs [I=${moeI}]${hasShared ? ` + ${sharedCount} shared [I=${sharedI}]` : ''}`,
-        formula: `sum_{e in [${activePreview}]} g_e · FFN_e(x)${hasShared ? ' + Shared(x)' : ''}`,
-        role: 'weights',
-        targetNodeIds: resolver.pick(
-          [`layer_${L}_routed_experts`, `layer_${L}_moe_expert_gate_up`, `layer_${L}_moe_expert_down`, `layer_${L}_moe_combine`, `layer_${L}_shared_experts`],
-          [ffnId]
-        ),
-        edgeFlowFromIds: resolver.pick([`layer_${L}_router`], [ffnId]),
-        edgeFlowToIds: resolver.pick([res2Id]),
-        tensorShape: `[1, ${S}, ${H}] -> ${moeRouting.expertsPerTok}x[1, ${S}, ${moeI}]${hasShared ? ` (+[1, ${S}, ${sharedI}])` : ''} -> [1, ${S}, ${H}]`,
-        moeRouting,
-        minPreset: 2,
-      }
-    )
+  if (moeFlowStages && moeFlowStages.length > 1) {
+    ffnDetailStages.push(...moeFlowStages.slice(1))
   } else if (isGated) {
     const hasFused = resolver.has(`layer_${L}_gate_up_fused`)
     ffnDetailStages.push(

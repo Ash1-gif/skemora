@@ -1,5 +1,6 @@
 export * from './evidence'
 export * from './primitives'
+export * from './blocks'
 export * from './solvers'
 export * from './graph'
 export * from './choreography'

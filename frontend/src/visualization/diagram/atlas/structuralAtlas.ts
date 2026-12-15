@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three'
 import type { ArchSpec, StructuralModuleNode } from '../../../engine/spec'
-import { expandComposableNodeSteps } from '../../../engine/domains/componentLibrary'
+import { expandComposableNodeSteps } from '../../../modular/primitives/composableExpander'
 import {
   AtlasBuilder,
   GAP_X,

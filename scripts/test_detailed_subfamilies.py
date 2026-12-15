@@ -65,6 +65,11 @@ def load_checklist() -> tuple[list[str], list[str], int]:
 
 def load_catalog() -> dict[str, dict]:
     out: dict[str, dict] = {}
+    gen_json = ROOT / "backend" / "app" / "engine" / "subfamilies.generated.json"
+    if gen_json.exists():
+        for entry in json.loads(gen_json.read_text(encoding="utf-8")):
+            out[entry["id"]] = entry
+        return out
     for f in sorted(glob.glob(str(ROOT / "frontend" / "src" / "engine" / "domains" / "subfamilies" / "*.json"))):
         for entry in json.loads(pathlib.Path(f).read_text(encoding="utf-8")):
             out[entry["id"]] = entry
@@ -134,6 +139,7 @@ def main() -> int:
     # 2. TypeScript full pipeline verification via esbuild + node
     ts_driver = f"""
 import fs from 'node:fs'
+import {{ preloadAllSubfamilies }} from '{(ROOT / "frontend/src/modular/subfamilies/registry").as_posix()}'
 import {{ parseConfig }} from '{(ROOT / "frontend/src/engine/spec").as_posix()}'
 import {{ buildArchitectureIR }} from '{(ROOT / "frontend/src/engine/ir/architectureIR").as_posix()}'
 import {{ buildSemanticTree }} from '{(ROOT / "frontend/src/engine/semantic/tree").as_posix()}'
@@ -144,6 +150,7 @@ import {{ buildFlowTimeline, tokenizeEffectivePrompt, buildVisionPatches }} from
 import {{ getWalkthroughSteps }} from '{(ROOT / "frontend/src/engine/semantic/walkthroughSteps").as_posix()}'
 import {{ narrateStage }} from '{(ROOT / "frontend/src/visualization/diagram/scene3dNarration").as_posix()}'
 
+await preloadAllSubfamilies()
 const cases = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))
 const state = {{ preset: 3, expandedIds: new Set(), collapsedIds: new Set(), selectedLayer: 0, selectedVisionLayer: 0, selectedNodeId: null, focusedNodeId: null }}
 const errors = []
@@ -209,12 +216,22 @@ if (errors.length > 0) {{
         tmp_dir = pathlib.Path(tmp)
         payload_path = tmp_dir / "cases.json"
         ts_path = tmp_dir / "verify.ts"
-        mjs_path = tmp_dir / "verify.mjs"
+        out_dir = tmp_dir / "bundle"
+        mjs_path = out_dir / "verify.mjs"
         payload_path.write_text(json.dumps(cases_payload), encoding="utf-8")
         ts_path.write_text(ts_driver, encoding="utf-8")
         esbuild = ROOT / "frontend" / "node_modules" / ".bin" / "esbuild"
         bundle_res = subprocess.run(
-            [str(esbuild), str(ts_path), "--bundle", "--platform=node", "--format=esm", f"--outfile={mjs_path}"],
+            [
+                str(esbuild),
+                str(ts_path),
+                "--bundle",
+                "--splitting",
+                "--platform=node",
+                "--format=esm",
+                "--out-extension:.js=.mjs",
+                f"--outdir={out_dir}",
+            ],
             cwd=str(ROOT / "frontend"),
             capture_output=True,
             text=True,

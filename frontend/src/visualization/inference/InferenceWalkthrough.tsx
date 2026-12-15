@@ -17,6 +17,7 @@ import CustomModelRequestModal from '../diagram/CustomModelRequestModal'
 import { FamilyRepresentation } from '../diagram/FamilyRepresentation'
 import { SubfamilyRepresentation } from '../diagram/SubfamilyRepresentation'
 import { narrateStage, type StageNarration } from '../diagram/scene3dNarration'
+import type { CompiledModelScene } from '../../modular'
 import TourStepVisual from './TourStepVisual'
 import './inference.css'
 
@@ -36,6 +37,7 @@ export interface InferenceWalkthroughProps {
   onPromptChange?: (prompt: string) => void
   imagePreset?: ImagePreset
   onImagePresetChange?: (preset: ImagePreset) => void
+  scene?: CompiledModelScene | null
 }
 
 interface TourChapter {
@@ -99,6 +101,7 @@ function Stage3D({
   selectedLayer,
   selectedVisionLayer,
   onSelect,
+  scene,
 }: {
   spec: ArchSpec
   layout: DiagramLayout
@@ -112,6 +115,7 @@ function Stage3D({
   selectedLayer: number
   selectedVisionLayer: number
   onSelect: (index: number) => void
+  scene?: CompiledModelScene | null
 }) {
   return (
     <div className="tour3d-stage">
@@ -142,6 +146,8 @@ function Stage3D({
           followCamera
           playbackSpeed={speed}
           focusTrigger={focusTick}
+          buildAtlasOverride={scene?.buildAtlas}
+          narrateStageOverride={scene?.narrateStage}
           mode="tour"
         />
       </Suspense>
@@ -291,6 +297,7 @@ export default function InferenceWalkthrough({
   onPromptChange,
   imagePreset,
   onImagePresetChange,
+  scene = null,
 }: InferenceWalkthroughProps) {
   const dialog = useRef<HTMLDialogElement>(null)
   const [view, setView] = useState<'3d' | 'cards'>('3d')
@@ -312,23 +319,28 @@ export default function InferenceWalkthrough({
   const timeline = useMemo(() => {
     if (!spec) return []
     try {
-      return buildFlowTimeline(spec, tree, layout, {
+      const opts = {
         prompt: localPrompt,
-        preset: 3,
+        preset: 3 as DetailPreset,
         selectedLayer,
         selectedVisionLayer,
         imagePreset: localImage,
-      })
+      }
+      if (scene) return scene.buildFlowTimeline(opts)
+      return buildFlowTimeline(spec, tree, layout, opts)
     } catch {
       return []
     }
-  }, [spec, tree, layout, localPrompt, selectedLayer, selectedVisionLayer, localImage])
+  }, [scene, spec, tree, layout, localPrompt, selectedLayer, selectedVisionLayer, localImage])
 
   const narrations = useMemo(() => {
     if (!spec) return []
     const texts = tokens.map(tk => tk.text)
+    if (scene) {
+      return timeline.map(stage => scene.narrateStage(stage, { tokens: texts, grid, layer: selectedLayer, visionLayer: selectedVisionLayer }))
+    }
     return timeline.map(stage => narrateStage(stage, { spec, tokens: texts, grid, layer: selectedLayer, visionLayer: selectedVisionLayer }))
-  }, [timeline, spec, tokens, grid, selectedLayer, selectedVisionLayer])
+  }, [scene, timeline, spec, tokens, grid, selectedLayer, selectedVisionLayer])
 
   const chapters = useMemo<TourChapter[]>(() => {
     const out: TourChapter[] = []
@@ -346,14 +358,16 @@ export default function InferenceWalkthrough({
   const evidence = useMemo(() => {
     const map = new Map<number, WalkthroughStep>()
     if (!spec) return map
-    const steps = getWalkthroughSteps(spec, tree, layout, preset, selectedLayer, selectedVisionLayer)
+    const steps = scene
+      ? scene.getWalkthroughSteps(preset, selectedLayer, selectedVisionLayer)
+      : getWalkthroughSteps(spec, tree, layout, preset, selectedLayer, selectedVisionLayer)
     for (const st of steps) {
       const exactIdx = timeline.findIndex(s => s.id === st.id)
       const i = exactIdx >= 0 ? exactIdx : st.nodeId ? findFlowStageIndexForNode(timeline, st.nodeId) : -1
       if (i >= 0 && !map.has(i)) map.set(i, st)
     }
     return map
-  }, [spec, tree, layout, preset, selectedLayer, selectedVisionLayer, timeline])
+  }, [scene, spec, tree, layout, preset, selectedLayer, selectedVisionLayer, timeline])
 
   const has3d = Boolean(spec && layout && timeline.length > 0)
   const show3d = has3d && view === '3d'
@@ -610,6 +624,7 @@ export default function InferenceWalkthrough({
                 focusTick={focusTick}
                 selectedLayer={selectedLayer}
                 selectedVisionLayer={selectedVisionLayer}
+                scene={scene}
                 onSelect={i => {
                   setPlaying(false)
                   goTo(i)

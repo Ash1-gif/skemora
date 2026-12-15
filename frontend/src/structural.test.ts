@@ -197,50 +197,83 @@ describe('Universal SafeTensors Auto-Discovery (PR 1)', () => {
     expect(spec.verified_params).toBe(64 * 3 * 3 * 3 + 64)
   })
 
-  it('automatically falls back to Structural Auto-Discovery on Diffusers repos without root config.json', async () => {
-    const hdrJson = JSON.stringify({
+  it('automatically classifies known Diffusers pipelines and falls back to Structural Auto-Discovery for unknown pipelines without root config.json', async () => {
+    const makeHdrProbe = (tensors: Record<string, { dtype: string; shape: number[]; data_offsets: [number, number] }>) => {
+      const hdrBytes = new TextEncoder().encode(JSON.stringify(tensors))
+      const probe = new Uint8Array(8 + hdrBytes.length)
+      new DataView(probe.buffer).setBigUint64(0, BigInt(hdrBytes.length), true)
+      probe.set(hdrBytes, 8)
+      return probe
+    }
+
+    const sdProbe = makeHdrProbe({
       'conv_in.weight': { dtype: 'F16', shape: [320, 4, 3, 3], data_offsets: [0, 23040] },
     })
-    const hdrBytes = new TextEncoder().encode(hdrJson)
-    const probe = new Uint8Array(8 + hdrBytes.length)
-    new DataView(probe.buffer).setBigUint64(0, BigInt(hdrBytes.length), true)
-    probe.set(hdrBytes, 8)
+    const unknownProbe = makeHdrProbe({
+      'proj_alpha.weight': { dtype: 'F16', shape: [64, 64], data_offsets: [0, 8192] },
+    })
 
+    const makeMockFetch = (
+      className: string,
+      compFolder: string,
+      compSpec: [string, string],
+      weightFile: string,
+      probe: Uint8Array
+    ) =>
+      vi.fn(async (url: any) => {
+        const s = String(url)
+        if (s.endsWith('/raw/main/config.json')) return { ok: false, status: 404 } as any
+        if (s.endsWith('/raw/main/model_index.json')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ _class_name: className, [compFolder]: compSpec }),
+          } as any
+        }
+        if (s.includes('/api/models/') && s.includes('/tree/')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => [
+              { path: 'model_index.json', type: 'file' },
+              { path: `${compFolder}/${weightFile}`, type: 'file' },
+            ],
+          } as any
+        }
+        if (s.includes(`${compFolder}/${weightFile}`)) {
+          return {
+            ok: true,
+            status: 206,
+            headers: new Headers({ 'Content-Range': `bytes 0-${probe.length - 1}/99999` }),
+            arrayBuffer: async () => probe.buffer,
+          } as any
+        }
+        return { ok: false, status: 404 } as any
+      }) as any
+
+    // Unknown SafeTensors-only repo without config.json or model_index.json falls back cleanly to Structural Auto-Discovery
     globalThis.fetch = vi.fn(async (url: any) => {
       const s = String(url)
-      if (s.endsWith('/raw/main/config.json')) return { ok: false, status: 404 } as any
-      if (s.endsWith('/raw/main/model_index.json')) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ _class_name: 'StableDiffusionPipeline', unet: ['diffusers', 'UNet2D'] }),
-        } as any
-      }
-      if (s.includes('/api/models/') && s.includes('/tree/')) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => [
-            { path: 'model_index.json', type: 'file' },
-            { path: 'unet/diffusion_pytorch_model.safetensors', type: 'file' },
-          ],
-        } as any
-      }
-      if (s.includes('unet/diffusion_pytorch_model.safetensors')) {
+      if (s.endsWith('/resolve/main/model.safetensors')) {
         return {
           ok: true,
           status: 206,
-          headers: new Headers({ 'Content-Range': `bytes 0-${probe.length - 1}/99999` }),
-          arrayBuffer: async () => probe.buffer,
+          headers: new Headers({ 'Content-Range': `bytes 0-${unknownProbe.length - 1}/99999` }),
+          arrayBuffer: async () => unknownProbe.buffer,
         } as any
       }
       return { ok: false, status: 404 } as any
     }) as any
+    const unknownSpec = await fetchArchSpec('custom/unknown-test')
+    expect(unknownSpec.modality).toBe('structural')
+    expect(unknownSpec.verified_params).toBe(64 * 64)
 
-    const spec = await fetchArchSpec('diffusers/sd-test')
-    expect(spec.modality).toBe('structural')
-    expect(spec.architecture).toBe('StableDiffusionPipeline')
-    expect(spec.structural?.componentNames).toEqual(['unet'])
-    expect(spec.verified_params).toBe(320 * 4 * 3 * 3)
+    // Known Diffusers pipeline routes cleanly to its modular Vision/Diffusion subfamily
+    globalThis.fetch = makeMockFetch('StableDiffusionPipeline', 'unet', ['diffusers', 'UNet2D'], 'diffusion_pytorch_model.safetensors', sdProbe)
+    const sdSpec = await fetchArchSpec('diffusers/sd-test')
+    expect(sdSpec.modality).toBe('vision')
+    expect(sdSpec.architecture).toBe('StableDiffusionPipeline')
+    expect(sdSpec.subfamilyGraph?.nodes.length).toBeGreaterThanOrEqual(3)
+    expect(sdSpec.verified_params).toBe(320 * 4 * 3 * 3)
   })
 })

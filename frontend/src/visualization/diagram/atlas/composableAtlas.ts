@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { ArchSpec } from '../../../engine/spec'
 import type { ConcreteTopologyNode } from '../../../engine/domains/types'
-import { expandComposableNodeSteps } from '../../../engine/domains/componentLibrary'
+import { expandComposableNodeSteps } from '../../../modular/primitives/composableExpander'
 import type { FlowStage } from '../../../engine/semantic/flowSimulation'
 import {
   accentColorForDomain,

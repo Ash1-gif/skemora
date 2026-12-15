@@ -12,7 +12,7 @@ import type {
 import type { ConcreteTopologyNode, PreviewMatrixKind } from './types'
 import type { FlowAttentionMatrix, FlowStage, FlowStageRole } from '../semantic/flowSimulation'
 import type { WalkthroughStep } from '../semantic/walkthroughSteps'
-import { expandComposableNodeSteps, inferComponentKind } from './componentLibrary'
+import { expandComposableNodeSteps, inferComponentKind } from '../../modular/primitives/composableExpander'
 
 function toTensorRef(t: TensorInfo): TensorRef {
   return {

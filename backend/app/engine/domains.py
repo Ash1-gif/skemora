@@ -57,12 +57,19 @@ _COMPOSITE_WRAPPER_TYPES = {
 }
 
 
+_GENERATED_SUBFAMILIES = Path(__file__).resolve().parent / "subfamilies.generated.json"
+
+
 def load_domain_catalog() -> dict[str, Any]:
     if _REPO_CATALOG.exists():
         catalog = json.loads(_REPO_CATALOG.read_text(encoding="utf-8"))
         sub_dir = _REPO_CATALOG.parent / "subfamilies"
         subs: list[dict[str, Any]] = list(catalog.get("subfamilies") or [])
-        if sub_dir.exists():
+        if _GENERATED_SUBFAMILIES.exists():
+            loaded = json.loads(_GENERATED_SUBFAMILIES.read_text(encoding="utf-8"))
+            if isinstance(loaded, list):
+                subs.extend(loaded)
+        elif sub_dir.exists():
             for path in sorted(sub_dir.glob("*.json")):
                 loaded = json.loads(path.read_text(encoding="utf-8"))
                 if isinstance(loaded, list):

@@ -5,7 +5,7 @@
  */
 import React from 'react'
 import type { DomainFamilyId } from '../../engine/domains/types'
-import { getDomainFamilyMeta } from '../../engine/domains/classifier'
+import { getDomainFamilyMeta } from '../../engine/domains'
 
 export interface FamilyRepresentationProps {
   family: DomainFamilyId

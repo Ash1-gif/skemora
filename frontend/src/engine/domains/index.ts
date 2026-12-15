@@ -12,7 +12,7 @@ export {
   inferTaskHeads,
   normalizeModelTypeToken,
   unwrapCompositeConfig,
-} from './classifier'
+} from '../../modular/evidence/domainClassifier'
 export {
   buildComposableFlowTimeline,
   buildComposableSemanticTree,
@@ -22,7 +22,7 @@ export {
 export {
   expandComposableNodeSteps,
   inferComponentKind,
-} from './componentLibrary'
+} from '../../modular/primitives/composableExpander'
 export {
   extractSubfamilyCommonTraits,
   type SubfamilyCommonTraits,

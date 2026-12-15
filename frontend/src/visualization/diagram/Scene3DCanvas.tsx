@@ -38,7 +38,7 @@ import {
   type AtlasStream,
   type AtlasText,
 } from './scene3dModels'
-import { narrateStage } from './scene3dNarration'
+import { narrateStage, type StageNarration } from './scene3dNarration'
 
 export type { FlowStage, FlowToken, VisionPatchGrid }
 
@@ -104,6 +104,12 @@ export interface Scene3DCanvasProps {
   stageFilter?: 'all' | 'vision' | 'projector' | 'text'
   /** Shown as a "Watch Live Explanation" button in explore mode when provided. */
   onStartTour?: () => void
+  /** Optional CompiledModelScene builder hooks ensuring unified 3D Atlas + narration. */
+  buildAtlasOverride?: (opts: AtlasOptions) => AtlasLayout
+  narrateStageOverride?: (
+    stage: FlowStage,
+    ctx: { tokens: string[]; grid: VisionPatchGrid | null; layer: number; visionLayer: number; seqLen?: number }
+  ) => StageNarration
 }
 
 interface HoverInfo {
@@ -536,6 +542,8 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
     mode = 'tour',
     stageFilter = 'all',
     onStartTour,
+    buildAtlasOverride,
+    narrateStageOverride,
   } = props
 
   const navRef = useRef<HTMLElement | null>(null)
@@ -564,20 +572,32 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
 
   const atlas = useMemo(
     () =>
-      buildModelAtlas(spec, {
-        tokens,
-        grid: visionGrid ?? null,
-        preset,
-        selectedLayer,
-        selectedVisionLayer,
-        routing,
-        predictions: textPreds,
-        visionPredictions: visionPreds,
-        depth,
-      }),
+      (buildAtlasOverride
+        ? buildAtlasOverride({
+            tokens,
+            grid: visionGrid ?? null,
+            preset,
+            selectedLayer,
+            selectedVisionLayer,
+            routing,
+            predictions: textPreds,
+            visionPredictions: visionPreds,
+            depth,
+          })
+        : buildModelAtlas(spec, {
+            tokens,
+            grid: visionGrid ?? null,
+            preset,
+            selectedLayer,
+            selectedVisionLayer,
+            routing,
+            predictions: textPreds,
+            visionPredictions: visionPreds,
+            depth,
+          })),
     // tokensKey captures token content changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [spec, preset, selectedLayer, selectedVisionLayer, tokensKey, visionGrid, routing, textPreds, visionPreds, depth],
+    [buildAtlasOverride, spec, preset, selectedLayer, selectedVisionLayer, tokensKey, visionGrid, routing, textPreds, visionPreds, depth],
   )
 
   const live = useRef({
@@ -1372,16 +1392,24 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
   const narration = useMemo(
     () =>
       activeStage
-        ? narrateStage(activeStage, {
-            spec,
-            tokens: tokens.map(t => t.text),
-            grid: visionGrid ?? null,
-            layer: selectedLayer,
-            visionLayer: selectedVisionLayer,
-            seqLen: atlas.columnLabels.length,
-          })
+        ? (narrateStageOverride
+            ? narrateStageOverride(activeStage, {
+                tokens: tokens.map(t => t.text),
+                grid: visionGrid ?? null,
+                layer: selectedLayer,
+                visionLayer: selectedVisionLayer,
+                seqLen: atlas.columnLabels.length,
+              })
+            : narrateStage(activeStage, {
+                spec,
+                tokens: tokens.map(t => t.text),
+                grid: visionGrid ?? null,
+                layer: selectedLayer,
+                visionLayer: selectedVisionLayer,
+                seqLen: atlas.columnLabels.length,
+              }))
         : null,
-    [activeStage, spec, tokens, visionGrid, selectedLayer, selectedVisionLayer, atlas],
+    [narrateStageOverride, activeStage, spec, tokens, visionGrid, selectedLayer, selectedVisionLayer, atlas],
   )
 
   if (webglUnavailable) {

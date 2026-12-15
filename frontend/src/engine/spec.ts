@@ -10,8 +10,8 @@ import {
   buildSubfamilyEngineIR,
   classifyDomainArchitecture,
   unwrapCompositeConfig,
-} from './domains/classifier'
-import { resolveModularArchitecture, type CustomArchitectureSpec } from './models'
+} from '../modular/evidence/domainClassifier'
+import { resolveShowcaseSpecSync, type CustomArchitectureSpec } from '../modular/custom/registry'
 import {
   DUAL_ENCODER_ARCHITECTURES,
   ENCODER_ONLY_ARCH_RE,
@@ -1415,13 +1415,9 @@ function finalizeDomainSpec(
     pipelineTag: ctx?.pipelineTag,
     libraryName: ctx?.libraryName,
   })
-  const modularResolved = resolveModularArchitecture({
-    modelId: name,
-    modelType: rawCfg.model_type ?? null,
-    pipelineClass: rawCfg._class_name ?? ctx?.modelIndex?._class_name ?? null,
-  })
+  const customSpec = resolveShowcaseSpecSync(name)
   spec.domainClassification = classification
-  spec.customArch = modularResolved?.customSpec ?? null
+  spec.customArch = customSpec
   spec.perLayerSchedule = perLayerSchedule
   spec.quantization = classification.quantization ?? null
   spec.requires_trust_remote_code = classification.requiresTrustRemoteCode ?? false
@@ -1457,12 +1453,7 @@ export function parseConfig(rawCfgInput: Record<string, any>, name = 'model', ct
     pipelineTag: ctx?.pipelineTag,
     libraryName: ctx?.libraryName,
   })
-  const modularResolved = resolveModularArchitecture({
-    modelId: name,
-    modelType: rawCfg.model_type ?? unwrapped.effectiveConfig.model_type ?? null,
-    pipelineClass: rawCfg._class_name ?? ctx?.modelIndex?._class_name ?? null,
-  })
-  const customSpec = modularResolved?.customSpec ?? null
+  const customSpec = resolveShowcaseSpecSync(name)
   const isNativeDualVision =
     DUAL_ENCODER_ARCHITECTURES.has(outerArch) && Boolean(rawCfg.vision_config)
   if (

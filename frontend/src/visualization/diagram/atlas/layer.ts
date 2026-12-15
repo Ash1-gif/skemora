@@ -3,9 +3,8 @@ import type { LayerCfg } from './layerConfig'
 import { resolveFfn, resolveMixer, resolveTopology } from './plugins'
 import { getBlock3D } from '../../../modular/blocks/atlas3dRegistry'
 import { makeLayerCtx } from './parts/context'
-import { buildLayerHeader, buildNormPart } from './parts/norm'
-import { buildMixerOutput } from './parts/residual'
-import { buildTable } from './parts/ngram'
+import { buildLayerHeader3D, buildMixerOutput3D, buildNormPart3D } from '../../../modular/blocks/norm/atlas3d'
+import { buildTable3D } from '../../../modular/blocks/io/atlas3d'
 import './builtins'
 
 /**
@@ -24,11 +23,11 @@ export function buildDetailedLayer(
   const mixer = resolveMixer(cfg)
   const ffn = resolveFfn(cfg)
   const topology = resolveTopology(cfg)
-  buildLayerHeader(ctx, mixer.label(cfg), ffn.label(cfg))
-  const input = cfg.table ? buildTable(ctx, cfg.table, residIn, top - 3.2) : { block: residIn, bottom: top - 3.2 }
-  const norm1 = buildNormPart(ctx, 1, input.block, input.bottom)
+  buildLayerHeader3D(ctx, mixer.label(cfg), ffn.label(cfg))
+  const input = cfg.table ? buildTable3D(ctx, cfg.table, residIn, top - 3.2) : { block: residIn, bottom: top - 3.2 }
+  const norm1 = buildNormPart3D(ctx, 1, input.block, input.bottom)
   const mix = mixer.build(ctx, norm1.ln, norm1.y)
-  const { attnOut, y } = buildMixerOutput(ctx, mix.outputs, mix.bottom)
+  const { attnOut, y } = buildMixerOutput3D(ctx, mix.outputs, mix.bottom)
   return topology.build({ ctx, residIn: input.block, norm1, mixOut: attnOut, mixY: y, ffn })
 }
 

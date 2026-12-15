@@ -195,7 +195,6 @@ export function getWalkthroughSteps(
   const findNodeId = (kinds: string[]) => nodes.find(n => kinds.includes(n.kind))?.id
   const steps: WalkthroughStep[] = []
   const H = spec.hidden_size
-  const I = spec.intermediate_size
   const V = spec.vocab_size
   const Hq = spec.attention?.num_heads ?? 1
   const Hkv = spec.attention?.num_kv_heads ?? Hq
@@ -204,128 +203,60 @@ export function getWalkthroughSteps(
 
   if (spec.modality === 'vision' || spec.modality === 'vlm' || (spec.modality === 'encoder_decoder' && spec.vision)) {
     const vis = spec.vision
-    const Dv = vis?.hidden_size ?? H
-    const P = vis?.patch_size ?? 14
-    const C = vis?.num_channels ?? 3
-    const Np = vis?.num_patches
-    const Nv = vis?.num_vision_tokens ?? Np
-    const vHeads = vis?.attention?.num_heads ?? Hq
-    const vHeadDim = vis?.attention?.head_dim ?? Math.floor(Dv / Math.max(1, vHeads))
-    const vI = vis?.intermediate_size ?? Dv * 4
     const visMask: MaskMode =
       vis?.attention?.attention_mode === 'windowed_plus_full' &&
       !(vis.attention.fullatt_block_indexes ?? []).includes(selectedVisionLayer)
         ? 'windowed_vision'
         : 'bidirectional'
-
-    const imgH = Array.isArray(vis?.image_size) ? vis.image_size[0] : (vis?.image_size ?? 'H')
-    const imgW = Array.isArray(vis?.image_size) ? vis.image_size[1] : (vis?.image_size ?? 'W')
-    const hasSpecialToks = Boolean(vis?.has_cls_token || (vis?.num_register_tokens ?? 0) > 0)
-
-    steps.push({
-      id: 'tour_vision_patch',
-      phase: 'Vision Input',
-      title: 'Patchify & Vision Embeddings',
-      nodeId: findNodeId(['patch_embed', 'image_input']),
-      component: 'vision',
-      summary: `${vis?.patch_embed_kind === 'conv3d' ? 'Conv3d spatio-temporal patch projection' : vis?.patch_embed_kind === 'linear' ? 'Linear flattened patch projection' : 'Conv2d patch projection'} converts input pixels into ${Np ?? 'N_p'} patches of width D_v=${Dv}${vis?.has_cls_token ? ' plus [CLS]' : ''}${vis?.num_register_tokens ? ` + ${vis.num_register_tokens} register tokens` : ''}.`,
-      formula:
-        vis?.patch_embed_kind === 'conv3d'
-          ? `Conv3d(C=${C}, D_v=${Dv}, k=[${vis.temporal_patch_size ?? 2}, ${P}, ${P}]) → [B, ${Np ?? 'N_p'}, ${Dv}]`
-          : vis?.patch_embed_kind === 'linear'
-            ? `Linear(${C}×${P}×${P} → ${Dv}) → [B, ${Np ?? 'N_p'}, ${Dv}]${hasSpecialToks ? ` (+special → ${Nv ?? 'N_v'})` : ''}`
-            : `Conv2d(C=${C}, D_v=${Dv}, k=${P}, s=${P}) → Flatten → [B, ${Np ?? 'N_p'}, ${Dv}]${hasSpecialToks ? ` (+special → ${Nv ?? 'N_v'})` : ''}`,
-      inputShape:
-        vis?.patch_embed_kind === 'conv3d'
-          ? `[B, ${C}, T, ${imgH}, ${imgW}]`
-          : `[B, ${C}, ${imgH}, ${imgW}]`,
-      outputShape: `[B, ${Nv ?? 'N_v'}, ${Dv}]`,
-      pills: [
-        { label: `P=${P}`, role: 'dim' },
-        { label: `D_v=${Dv}`, role: 'dim' },
-        { label: vis?.positional === 'rope_2d' ? '2D RoPE' : 'Pos Embed', role: 'vision' },
-      ],
-      tensors: collectEvidence(nodes, ['patch_embed', 'vision_cls_reg', 'vision_pos_embed']),
-      flopsPerToken: P ? 2 * C * P * P * Dv : null,
-      kvCacheBytesPerToken: 0,
-      previewMatrix: buildPreviewMatrix('embed', visMask, spec),
-    })
-
-    steps.push({
-      id: 'tour_vision_attn',
-      phase: `Vision Layer ${selectedVisionLayer}`,
-      title: `Bidirectional Vision Attention (${visMask === 'windowed_vision' ? 'Windowed' : 'Full'})`,
-      nodeId: findNodeId(['vision_attention']),
-      component: 'vision',
-      summary: `Vision encoder block ${selectedVisionLayer} applies ${visMask === 'windowed_vision' ? 'windowed self-attention' : 'full bidirectional self-attention'} across all patch tokens — NO causal mask is applied.`,
-      formula:
-        visMask === 'windowed_vision'
-          ? `Attn(Q, K, V) = softmax((Q·Kᵀ)/√${vHeadDim} + M_win) · V`
-          : `Attn(Q, K, V) = softmax((Q·Kᵀ)/√${vHeadDim}) · V  (Bidirectional, No Causal Mask)`,
-      inputShape: `[B, ${Nv ?? 'N_p'}, ${Dv}]`,
-      outputShape: `[B, ${Nv ?? 'N_p'}, ${Dv}]`,
-      pills: [
-        { label: `H_v=${vHeads}`, role: 'dim' },
-        { label: `d_v=${vHeadDim}`, role: 'dim' },
-        { label: 'Bidirectional', role: 'vision' },
-        { label: 'Q/K/V/O Weights', role: 'weights' },
-      ],
-      tensors: collectEvidence(nodes, ['vision_attention', 'vision_qkv_fused', 'vision_q_proj', 'vision_k_proj', 'vision_v_proj', 'vision_o_proj']),
-      flopsPerToken: 8 * Dv * Dv,
-      kvCacheBytesPerToken: 0,
-      maskMode: visMask,
-      previewMatrix: buildPreviewMatrix('mask', visMask, spec),
-    })
-
-    steps.push({
-      id: 'tour_vision_mlp',
-      phase: `Vision Layer ${selectedVisionLayer}`,
-      title: `Vision MLP (${vis?.mlp_type === 'swiglu' ? 'SwiGLU' : '2-Layer MLP'})`,
-      nodeId: findNodeId(['vision_ffn']),
-      component: 'vision',
-      summary: `Projects patch representations from D_v=${Dv} to I_v=${vI} and back to D_v=${Dv}${vis?.layerscale ? ' with LayerScale λ scaling' : ''}.`,
-      formula:
-        vis?.mlp_type === 'swiglu'
-          ? `y = (SiLU(x W_gateᵀ) ⊙ (x W_upᵀ)) W_downᵀ`
-          : `y = W_fc2 · ${vis?.activation ?? 'GELU'}(W_fc1 · x)`,
-      inputShape: `[B, ${Nv ?? 'N_p'}, ${Dv}]`,
-      outputShape: `[B, ${Nv ?? 'N_p'}, ${Dv}]`,
-      pills: [
-        { label: `I_v=${vI}`, role: 'dim' },
-        { label: vis?.activation ?? 'gelu', role: 'activation' },
-      ],
-      tensors: collectEvidence(nodes, ['vision_ffn', 'vision_fc1', 'vision_fc2', 'vision_gate_proj', 'vision_up_proj', 'vision_down_proj']),
-      flopsPerToken: vis?.mlp_type === 'swiglu' ? 6 * Dv * vI : 4 * Dv * vI,
-      kvCacheBytesPerToken: 0,
-      previewMatrix: buildPreviewMatrix('ffn', visMask, spec),
-    })
+    const visSteps = runBlockWalkthroughStepsForRole(
+      'vision',
+      { spec, layerIdx: selectedVisionLayer, role: 'vision' },
+      {
+        spec,
+        layerIdx: selectedLayer,
+        visionLayerIdx: selectedVisionLayer,
+        isEncoder: false,
+        activeMask: visMask,
+        visionMaskMode: visMask,
+        hasRope: false,
+        attnFlops: null,
+        kvBytes: null,
+        visionPatchNodeId: findNodeId(['patch_embed', 'image_input']),
+        visionAttnNodeId: findNodeId(['vision_attention']),
+        visionFfnNodeId: findNodeId(['vision_ffn']),
+        attnTensors: [],
+        ffnTensors: [],
+        visionPatchTensors: collectEvidence(nodes, ['patch_embed', 'vision_cls_reg', 'vision_pos_embed']),
+        visionAttnTensors: collectEvidence(nodes, ['vision_attention', 'vision_qkv_fused', 'vision_q_proj', 'vision_k_proj', 'vision_v_proj', 'vision_o_proj']),
+        visionFfnTensors: collectEvidence(nodes, ['vision_ffn', 'vision_fc1', 'vision_fc2', 'vision_gate_proj', 'vision_up_proj', 'vision_down_proj']),
+        visionPatchPreviewMatrix: buildPreviewMatrix('embed', visMask, spec),
+        visionAttnPreviewMatrix: buildPreviewMatrix('mask', visMask, spec),
+        visionFfnPreviewMatrix: buildPreviewMatrix('ffn', visMask, spec),
+      },
+    )
+    if (visSteps) steps.push(...visSteps)
   }
 
   if (spec.projector && (spec.modality === 'vlm' || spec.modality === 'encoder_decoder')) {
-    const proj = spec.projector
-    const m = proj.spatial_merge_size
-    steps.push({
-      id: 'tour_projector',
-      phase: 'Multimodal Bridge',
-      title: `Projector & Spatial Merger (${proj.kind.replace(/_/g, ' ')})`,
-      nodeId: findNodeId(['projector', 'spatial_merge', 'pixel_unshuffle', 'avg_pool_2d']),
-      component: 'projector',
-      summary: `Aligns vision features (${proj.in_dim}) into the LLM hidden space (D_llm=${proj.out_dim})${m > 1 ? ` while merging ${m}×${m} patches (${m * m}:1 token compression)` : ''}.`,
-      formula:
-        m > 1
-          ? `PatchMerge([N_p, D_v]) → [N_p/${m * m}, ${proj.in_dim}] → MLP → [N_merged, ${proj.out_dim}]`
-          : `Projector: [${proj.in_dim}] → [${proj.out_dim}]`,
-      inputShape: `[B, N_vis, ${spec.vision?.hidden_size ?? proj.in_dim}]`,
-      outputShape: `[B, ${proj.tokens_per_image ?? 'N_merged'}, ${proj.out_dim}]`,
-      pills: [
-        ...(m > 1 ? [{ label: `${m}×${m} Merge`, role: 'adapter' as const }] : [{ label: proj.kind.replace(/_/g, ' '), role: 'adapter' as const }]),
-        { label: `D_llm=${proj.out_dim}`, role: 'dim' },
-      ],
-      tensors: collectEvidence(nodes, ['projector', 'spatial_merge', 'pixel_unshuffle', 'avg_pool_2d']),
-      flopsPerToken: 2 * proj.in_dim * (proj.hidden_dim ?? proj.out_dim),
-      kvCacheBytesPerToken: 0,
-      previewMatrix: buildPreviewMatrix('merger', 'bidirectional', spec),
-    })
+    const projSteps = runBlockWalkthroughStepsForRole(
+      'projector',
+      { spec, layerIdx: selectedLayer },
+      {
+        spec,
+        layerIdx: selectedLayer,
+        isEncoder: false,
+        activeMask: 'bidirectional',
+        hasRope: false,
+        attnFlops: null,
+        kvBytes: null,
+        projectorNodeId: findNodeId(['projector', 'spatial_merge', 'pixel_unshuffle', 'avg_pool_2d']),
+        attnTensors: [],
+        ffnTensors: [],
+        projectorTensors: collectEvidence(nodes, ['projector', 'spatial_merge', 'pixel_unshuffle', 'avg_pool_2d']),
+        projectorPreviewMatrix: buildPreviewMatrix('merger', 'bidirectional', spec),
+      },
+    )
+    if (projSteps) steps.push(...projSteps)
   }
 
   if (spec.modality === 'structural' && spec.structural) {
@@ -482,76 +413,44 @@ export function getWalkthroughSteps(
       ? nodes.filter(n => n.kind === 'cross_attention' || n.kind === 'cross_gate' || n.id.includes('cross_'))
       : nodes
 
-    const mlaSteps = isCrossLayer
-      ? null
-      : runBlockWalkthroughStepsForRole(
-          'attention',
-          { spec, layerIdx: selectedLayer },
-          {
-            spec,
-            layerIdx: selectedLayer,
-            isEncoder,
-            activeMask,
-            hasRope: usesRope(spec, selectedLayer),
-            attnFlops,
-            kvBytes,
-            attnNodeId: findNodeId(['attention']),
-            attnTensors: collectEvidence(crossNodes, [
-              'attention',
-              'q_proj',
-              'k_proj',
-              'v_proj',
-              'qkv_fused',
-              'q_norm',
-              'k_norm',
-              'qk_norm',
-              'o_proj',
-              'q_a_proj',
-              'q_b_proj',
-              'kv_a_proj',
-              'kv_b_proj',
-            ]),
-            ffnTensors: [],
-            previewMatrix: buildPreviewMatrix('mask', activeMask, spec),
-          },
-        )
-    if (mlaSteps) {
-      steps.push(...mlaSteps)
-    } else {
-      steps.push({
-        id: 'tour_attn',
-        phase: `${isEncoder ? 'Encoder' : 'Decoder'} Layer ${selectedLayer}`,
-        title: isCrossLayer
-          ? 'Cross-Attention (Q_text · K_visᵀ) + Gated Residual'
-          : `${spec.attention.kind} Attention${spec.attention.qk_norm ? ' + QK-Norm' : ''}`,
-        nodeId: findNodeId(isCrossLayer ? ['cross_attention'] : ['attention']),
-        component: 'text',
-        summary: isCrossLayer
-          ? `Text queries [B, ${Hq}, S_t, ${headDim}] attend bidirectionally to projected vision keys/values [B, ${Hkv}, N_vis, ${headDim}] (no causal mask over vision keys), modulated by tanh(cross_attn_attn_gate).`
-          : `Projects H=${H} into ${Hq} Query heads and ${Hkv} KV groups (head_dim=${headDim})${spec.attention.qk_norm ? ', normalizes Q/K' : ''}${usesRope(spec, selectedLayer) ? `, applies ${spec.fusion?.mrope_section ? '3D M-RoPE' : 'RoPE'}` : ''}, and masks scores (${activeMask.replace(/_/g, ' ')}).`,
-        formula: isCrossLayer
-          ? `CrossAttn(Q_text, K_vis, V_vis) = tanh(g_attn) · softmax((Q_text · K_visᵀ)/√${headDim}) · V_vis`
-          : `Attn(Q,K,V) = softmax((Q·Kᵀ)/√${headDim} + M_${activeMask}) · V`,
-        inputShape: isCrossLayer ? `[B, S_t, ${H}] + [B, N_vis, ${H}]` : `[B, S, ${H}]`,
-        outputShape: isCrossLayer ? `[B, S_t, ${H}]` : `[B, S, ${H}]`,
-        pills: [
-          { label: `H_q=${Hq}`, role: 'dim' },
-          { label: `H_kv=${Hkv}`, role: 'dim' },
-          { label: `d=${headDim}`, role: 'dim' },
-          { label: isCrossLayer ? 'Cross-Attention' : spec.attention.kind, role: isCrossLayer ? 'adapter' : 'weights' },
-          { label: activeMask.replace(/_/g, ' '), role: 'aggregate' },
-        ],
-        tensors: collectEvidence(
+    const mlaSteps = runBlockWalkthroughStepsForRole(
+      'attention',
+      { spec, layerIdx: selectedLayer },
+      {
+        spec,
+        layerIdx: selectedLayer,
+        isEncoder,
+        activeMask,
+        hasRope: usesRope(spec, selectedLayer),
+        attnFlops,
+        kvBytes,
+        attnNodeId: findNodeId(isCrossLayer ? ['cross_attention'] : ['attention']),
+        attnTensors: collectEvidence(
           crossNodes,
           isCrossLayer
             ? ['cross_attention', 'q_proj', 'k_proj', 'v_proj', 'o_proj', 'q_norm', 'k_norm', 'cross_gate']
-            : ['attention', 'q_proj', 'k_proj', 'v_proj', 'qkv_fused', 'q_norm', 'k_norm', 'qk_norm', 'o_proj'],
+            : [
+                'attention',
+                'q_proj',
+                'k_proj',
+                'v_proj',
+                'qkv_fused',
+                'q_norm',
+                'k_norm',
+                'qk_norm',
+                'o_proj',
+                'q_a_proj',
+                'q_b_proj',
+                'kv_a_proj',
+                'kv_b_proj',
+              ],
         ),
-        flopsPerToken: attnFlops,
-        kvCacheBytesPerToken: isCrossLayer ? 0 : kvBytes,
-        maskMode: activeMask,
+        ffnTensors: [],
         previewMatrix: buildPreviewMatrix('mask', activeMask, spec),
-      })
+      },
+    )
+    if (mlaSteps) {
+      steps.push(...mlaSteps)
     }
 
     if (isSeq2Seq && spec.encoder_decoder) {
@@ -600,32 +499,6 @@ export function getWalkthroughSteps(
     )
     if (moeSteps) {
       steps.push(...moeSteps)
-    } else {
-      steps.push({
-        id: 'tour_ffn',
-        phase: `${isEncoder ? 'Encoder' : 'Decoder'} Layer ${selectedLayer}`,
-        title: spec.is_gated_mlp === false
-          ? `Feed-Forward MLP (${spec.activation.toUpperCase()})`
-          : `Gated FFN (${spec.activation.toUpperCase()}GLU)`,
-        nodeId: findNodeId(['moe', 'ffn']),
-        component: 'text',
-        summary: spec.is_gated_mlp === false
-          ? `Expands H=${H} → I=${I} via W_fc1, applies ${spec.activation}, and projects back to H=${H}.`
-          : `Projects H=${H} → I=${I} through parallel gate & up matrices, multiplies elementwise, and down-projects to H=${H}.`,
-        formula: spec.is_gated_mlp === false
-          ? `FFN(x) = W_fc2 · ${spec.activation}(W_fc1 · x)`
-          : `FFN(x) = (${spec.activation}(x W_gateᵀ) ⊙ (x W_upᵀ)) W_downᵀ`,
-        inputShape: `[B, S, ${H}]`,
-        outputShape: `[B, S, ${H}]`,
-        pills: [
-          { label: `I=${I}`, role: 'dim' },
-          { label: spec.activation, role: 'activation' },
-        ],
-        tensors: ffnTensors,
-        flopsPerToken: spec.is_gated_mlp === false ? 4 * H * I : 6 * H * I,
-        kvCacheBytesPerToken: 0,
-        previewMatrix: buildPreviewMatrix('ffn', activeMask, spec),
-      })
     }
 
     if (isEncoder && spec.encoder_head_type !== 'masked_lm') {

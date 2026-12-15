@@ -10,64 +10,47 @@ import type { ComponentKind, ConcreteTopologyNode, StepVisualKind, SubfamilyEngi
 import type { FlowAnimationKind } from '../../engine/semantic/flowSimulation'
 import type { ExpandedSubStepSpec, SubStepBlueprint } from './blueprintTypes'
 import { COMPOSABLE_SHARED_BLUEPRINTS } from './composableShared'
-import { GENERATIVE_BLUEPRINTS } from './generative'
-import { AUDIO_BLUEPRINTS } from './audio'
-import { SPECIALIZED_BLUEPRINTS } from './specialized'
-import { inferVaeComponentKind, VAE_BLUEPRINTS } from '../blocks/vae'
+import {
+  collectBlockComposableBlueprints,
+  inferAudioComponentKind,
+  inferDitComponentKind,
+  inferSpecializedComponentKind,
+  inferUnetComponentKind,
+  inferVaeComponentKind,
+} from '../blocks'
 
 export type { ExpandedSubStepSpec }
 
 const COMPONENT_BLUEPRINTS: Record<ComponentKind, SubStepBlueprint[]> = {
   ...COMPOSABLE_SHARED_BLUEPRINTS,
-  ...GENERATIVE_BLUEPRINTS,
-  ...AUDIO_BLUEPRINTS,
-  ...SPECIALIZED_BLUEPRINTS,
-  ...VAE_BLUEPRINTS,
+  ...(collectBlockComposableBlueprints() as Omit<
+    Record<ComponentKind, SubStepBlueprint[]>,
+    keyof typeof COMPOSABLE_SHARED_BLUEPRINTS
+  >),
 }
 
 export function inferComponentKind(node: ConcreteTopologyNode, ir: SubfamilyEngineIR): ComponentKind {
   if (node.componentKind) return node.componentKind
   const vaeKind = inferVaeComponentKind(node, ir.subfamilyId)
   if (vaeKind) return vaeKind
+  const ditKind = inferDitComponentKind(node, ir.subfamilyId)
+  if (ditKind) return ditKind
+  const unetKind = inferUnetComponentKind(node, ir.subfamilyId)
+  if (unetKind) return unetKind
+  const audioKind = inferAudioComponentKind(node, ir.domainFamily, ir.subfamilyId)
+  if (audioKind) return audioKind
+  const specializedKind = inferSpecializedComponentKind(node, ir.domainFamily, ir.subfamilyId)
+  if (specializedKind) return specializedKind
+
   const text = `${node.id} ${node.label} ${node.badge} ${node.summary} ${ir.subfamilyId}`.toLowerCase()
 
-  if (/timestep|sinusoid|noise_sched|sigma|noise_level/.test(text)) return 'timestep_schedule'
   if (/clip|text_enc|prompt_enc|t5_enc|cond_enc/.test(text) && node.opKind !== 'cross_attention') {
     return 'clip_text_encoder'
-  }
-  if (/down_block|down block|unet.*enc|unet.*down|conv_in/.test(text)) return 'unet_down'
-  if (/mid_block|mid bottleneck|unet.*mid|bottleneck/.test(text)) return 'unet_bottleneck'
-  if (/up_block|up block|skip.*concat|unet.*up|unet.*dec/.test(text)) return 'unet_up'
-  if (/mmdit|dit|adaln|denoising_step|flow_step/.test(text) && (node.opKind === 'attention' || node.opKind === 'renderer' || node.opKind === 'sampler')) {
-    return 'dit_block'
   }
   if (node.opKind === 'moe' || /mixture of experts|\bmoe\b|router|sparse expert/.test(text)) return 'moe_router'
   if (node.opKind === 'cross_attention' || /cross-attn|cross_attn|cross attention/.test(text)) return 'cross_attention'
   if (node.opKind === 'ssm' || /mamba|ssm|state space|hyena|s4|s5|retnet/.test(text)) return 'ssm_scan'
   if (/deltanet|xlstm|rwkv|linear.*attn|gla|gated linear/.test(text)) return 'linear_rnn'
-  if (/rvq|codebook|quantiz|vector quant|fsq/.test(text)) return 'rvq_codebook'
-  if (/vocoder|hifigan|bigvgan|vocos|istft|waveform synth/.test(text)) return 'vocoder_synth'
-  if (ir.domainFamily === 'audio' && (node.opKind === 'io' || node.opKind === 'embed' || /mel|stft|spectrogram|waveform|conformer/.test(text))) {
-    return 'audio_frontend'
-  }
-  if (node.opKind === 'graph_mp' || ir.domainFamily === 'graph' || /message pass|gnn|gat|graph/.test(text)) {
-    return 'graph_mp'
-  }
-  if (/tree|xgboost|lightgbm|catboost|random_forest|boosted|split/.test(text)) return 'tabular_tree'
-  if (ir.domainFamily === 'tabular') return 'tabular_attn'
-  if (ir.domainFamily === 'world_models' || /world|rollout|imagination|dynamics|dreamer|jepa/.test(text)) {
-    return 'world_dynamics'
-  }
-  if (ir.domainFamily === 'robotics_control' || /action|policy|mpc|servo|trajectory|vla/.test(text)) {
-    return 'action_policy'
-  }
-  if (ir.domainFamily === 'spatial_3d' || /splat|nerf|voxel|point_cloud|mesh|occupancy|gauss/.test(text)) {
-    return 'spatial_3d'
-  }
-  if (ir.domainFamily === 'science_physics' || ir.domainFamily === 'bio_omics' || /fourier|fno|pde|pairformer|evoformer|msa|protein|dna|rna|quantum/.test(text)) {
-    return 'scientific_field'
-  }
-  if (node.opKind === 'conv' || /conv|resnet|resblock|downsample|pyramid/.test(text)) return 'conv_pyramid'
   if (node.opKind === 'attention') return 'attention_block'
   if (node.opKind === 'rnn') return 'linear_rnn'
   if (node.opKind === 'head' || node.opKind === 'pool' || node.opKind === 'renderer') return 'task_head'

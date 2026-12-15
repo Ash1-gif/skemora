@@ -3,8 +3,7 @@
  * read, tested and overridden one at a time. Import this module once (buildAtlas.ts does) before
  * building an atlas.
  */
-import { MASK, fmtNum } from './core'
-import type { LayerCfg } from './layerConfig'
+import { MASK } from './core'
 import {
   registerArchPlugin,
   registerFfn,
@@ -13,15 +12,21 @@ import {
   registerTopology,
   registerVision,
 } from './plugins'
-import { buildProjector, buildVisionInput, buildVisionOutput } from './sections'
-import { buildSoftmaxAttention } from './parts/attention'
-import { buildDelta } from './parts/delta'
-import { buildTokenMixer } from './parts/tokenMixer'
-import { buildDenseFfn } from './parts/mlp'
+import { buildProjector } from '../../../modular/blocks/projector/atlas3d'
+import { buildVisionInput, buildVisionOutput } from '../../../modular/blocks/vision-tower/atlas3d'
 import { parallelTopology, sequentialTopology } from './topologies'
 import '../../../modular/blocks/mla/atlas3d'
+import '../../../modular/blocks/attention/atlas3d'
+import { buildTokenMixer3D } from '../../../modular/blocks/ssm/atlas3d'
+import '../../../modular/blocks/mlp/atlas3d'
 import '../../../modular/blocks/moe/atlas3d'
+import '../../../modular/blocks/norm/atlas3d'
+import '../../../modular/blocks/io/atlas3d'
 import '../../../modular/blocks/vae/atlas3d'
+import '../../../modular/blocks/dit/atlas3d'
+import '../../../modular/blocks/unet/atlas3d'
+import '../../../modular/blocks/audio/atlas3d'
+import '../../../modular/blocks/specialized/atlas3d'
 import { getBlock3D } from '../../../modular/blocks/atlas3dRegistry'
 
 /* ---------------------------------------------- arch plugins: config -> layer config refinements */
@@ -93,15 +98,18 @@ registerMixer({
   id: 'token-mixer',
   matches: () => true,
   label: () => 'token mixer',
-  build: buildTokenMixer,
+  build: buildTokenMixer3D,
 })
 
-registerMixer({
-  id: 'softmax-attention',
-  matches: cfg => cfg.hasAttention && !cfg.mla,
-  label: cfg => `self-attention, ${cfg.nh} heads`,
-  build: buildSoftmaxAttention,
-})
+const attnBlock3D = getBlock3D('block.attention')
+if (attnBlock3D?.matchesMixer && attnBlock3D.labelMixer && attnBlock3D.buildMixer3D) {
+  registerMixer({
+    id: 'softmax-attention',
+    matches: attnBlock3D.matchesMixer,
+    label: attnBlock3D.labelMixer,
+    build: attnBlock3D.buildMixer3D,
+  })
+}
 
 if (mlaBlock3D?.matchesMixer && mlaBlock3D.buildMixer3D && mlaBlock3D.labelMixer) {
   registerMixer({
@@ -112,25 +120,28 @@ if (mlaBlock3D?.matchesMixer && mlaBlock3D.buildMixer3D && mlaBlock3D.labelMixer
   })
 }
 
-registerMixer({
-  id: 'gated-delta',
-  matches: cfg => Boolean(cfg.delta),
-  label: () => 'Gated DeltaNet',
-  build: buildDelta,
-})
+const ssmBlock3D = getBlock3D('block.ssm')
+if (ssmBlock3D?.matchesMixer && ssmBlock3D.labelMixer && ssmBlock3D.buildMixer3D) {
+  registerMixer({
+    id: 'gated-delta',
+    matches: ssmBlock3D.matchesMixer,
+    label: ssmBlock3D.labelMixer,
+    build: ssmBlock3D.buildMixer3D,
+  })
+}
 
 /* ---------------------------------------------------------------------------- FFNs (per token) */
 
-registerFfn({
-  id: 'dense-mlp',
-  matches: () => true,
-  label: (cfg: LayerCfg) => (cfg.gated ? `${cfg.actName} gated MLP` : `${cfg.actName} MLP`),
-  describe: cfg => ({
-    title: cfg.gated ? `Gated MLP (${cfg.actName})` : `MLP (${cfg.actName})`,
-    subtitle: `${fmtNum(cfg.H)} -> ${fmtNum(cfg.I)} -> ${fmtNum(cfg.H)}, applied to every token independently`,
-  }),
-  build: buildDenseFfn,
-})
+const mlpBlock3D = getBlock3D('block.mlp')
+if (mlpBlock3D?.matchesFfn && mlpBlock3D.labelFfn && mlpBlock3D.describeFfn && mlpBlock3D.buildFfn3D) {
+  registerFfn({
+    id: 'dense-mlp',
+    matches: mlpBlock3D.matchesFfn,
+    label: mlpBlock3D.labelFfn,
+    describe: mlpBlock3D.describeFfn,
+    build: mlpBlock3D.buildFfn3D,
+  })
+}
 
 const moeBlock3D = getBlock3D('block.moe')
 if (moeBlock3D?.matchesFfn && moeBlock3D.labelFfn && moeBlock3D.describeFfn && moeBlock3D.buildFfn3D) {

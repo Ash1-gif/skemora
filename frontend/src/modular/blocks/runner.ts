@@ -61,7 +61,10 @@ export function runBlockNarration(
   }
   for (const plugin of listBlockPlugins()) {
     if (!plugin.narrateStage) continue
-    const detected = plugin.detect(detectCtx)
+    let detected = plugin.detect(detectCtx)
+    if (detected === null && plugin.id === 'block.moe' && stage.id.startsWith('moe_')) {
+      detected = plugin.detect({ spec: ctx.spec })
+    }
     if (detected === null) continue
     const res = plugin.narrateStage(detected, stage, ctx)
     if (res) return res

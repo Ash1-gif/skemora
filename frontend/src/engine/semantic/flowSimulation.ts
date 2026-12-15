@@ -1,8 +1,17 @@
-import { deltaSteps } from './delta'
-import { tableAt, deltaAt, usesRope } from '../spec'
-import { isLayerMoe, type ArchSpec, type VisionSpec, type ProjectorSpec } from '../spec'
+import { deltaAt, tableAt } from '../spec'
+import { isLayerMoe, type ArchSpec, type VisionSpec } from '../spec'
 import { compileBlockGraphFromSpec, findBlockTower } from '../../modular/graph'
-import { buildMoeRoutingForSpec, runBlockFlowStagesForRole } from '../../modular/blocks'
+import {
+  buildAttentionMatrix,
+  buildIoOutputHeadStages,
+  buildMoeRoutingForSpec,
+  buildNormFlowStage,
+  buildVlmFusionFlowStages,
+  ioBlock,
+  normBlock,
+  projectorBlock,
+  runBlockFlowStagesForRole,
+} from '../../modular/blocks'
 import { buildComposableFlowTimeline } from '../domains/composableRenderer'
 import type { RichFlowStepMeta } from '../domains/types'
 import type { DetailPreset, DiagramLayout, SemanticNode } from './types'
@@ -322,173 +331,9 @@ export function buildVisionPatches(
   }
 }
 
-function softmaxMaskedRow(logits: number[], allowed: boolean[]): number[] {
-  let maxVal = -Infinity
-  for (let j = 0; j < logits.length; j++) {
-    if (allowed[j] && logits[j] > maxVal) maxVal = logits[j]
-  }
-  if (!Number.isFinite(maxVal)) {
-    return logits.map(() => 0)
-  }
-  const exps = new Array<number>(logits.length)
-  let sum = 0
-  for (let j = 0; j < logits.length; j++) {
-    if (!allowed[j]) {
-      exps[j] = 0
-    } else {
-      const e = Math.exp(logits[j] - maxVal)
-      exps[j] = e
-      sum += e
-    }
-  }
-  if (sum <= 0) return exps.map(() => 0)
-  return exps.map(e => (e === 0 ? 0 : e / sum))
-}
-
-function pseudoLogit(i: number, j: number, seed: number): number {
-  const h = fnv1a32(`${seed}:${i}:${j}`)
-  const jitter = ((h % 1000) / 1000) * 1.4 - 0.3
-  const dist = Math.abs(i - j)
-  const locality = -0.22 * dist
-  const anchor = j === 0 ? 0.55 : 0
-  return locality + anchor + jitter
-}
-
-function buildAttentionMatrix(opts: {
-  size: number
-  mask: AttentionMaskKind
-  seed: number
-  windowSize?: number | null
-  prefixLen?: number
-  rowLabels?: string[]
-  colLabels?: string[]
-}): FlowAttentionMatrix {
-  const size = Math.max(2, Math.min(12, opts.size))
-  const weights: number[][] = []
-  const prefixLen = Math.max(1, Math.min(size - 1, opts.prefixLen ?? Math.floor(size / 2)))
-  const winSpan = opts.windowSize && opts.windowSize > 0
-    ? Math.max(2, Math.min(size - 1, opts.windowSize))
-    : Math.max(2, Math.floor(size / 2))
-
-  const causalWinSpan = opts.windowSize && opts.windowSize > 0
-    ? opts.windowSize
-    : Math.max(2, Math.floor(size / 2))
-
-  for (let i = 0; i < size; i++) {
-    const logits: number[] = []
-    const allowed: boolean[] = []
-    for (let j = 0; j < size; j++) {
-      logits.push(pseudoLogit(i, j, opts.seed))
-      switch (opts.mask) {
-        case 'causal':
-          allowed.push(j <= i)
-          break
-        case 'sliding_window':
-          allowed.push(j <= i && i - j < causalWinSpan)
-          break
-        case 'bidirectional':
-        case 'cross_attention':
-          allowed.push(true)
-          break
-        case 'windowed':
-          // Bidirectional local spatial window (Vision only)
-          allowed.push(Math.abs(i - j) <= Math.floor(winSpan / 2))
-          break
-        case 'prefix_bidirectional':
-          // Prefix image tokens attend bidirectionally to each other; text tokens attend causally + to full image prefix
-          allowed.push(i < prefixLen ? j < prefixLen : j <= i)
-          break
-      }
-    }
-    weights.push(softmaxMaskedRow(logits, allowed))
-  }
-
-  return {
-    size,
-    mask: opts.mask,
-    weights,
-    rowLabels: opts.rowLabels,
-    colLabels: opts.colLabels,
-  }
-}
-
 function buildMoeRouting(spec: ArchSpec, layerIdx: number, prompt: string): FlowMoeRouting | undefined {
   if (!isLayerMoe(spec, layerIdx) || !spec.moe) return undefined
   return buildMoeRoutingForSpec(spec, layerIdx, prompt)
-}
-
-function buildTextPredictions(prompt: string, spec: ArchSpec): FlowPrediction[] {
-  const lower = prompt.trim().toLowerCase()
-  if (lower.includes('france') && (lower.endsWith('is') || lower.endsWith('is:'))) {
-    return [
-      { label: 'Paris', prob: 0.74 },
-      { label: 'a', prob: 0.11 },
-      { label: 'known', prob: 0.06 },
-      { label: 'located', prob: 0.05 },
-      { label: 'the', prob: 0.04 },
-    ]
-  }
-  if (lower.includes('def ') || lower.includes('function')) {
-    return [
-      { label: 'return', prob: 0.42 },
-      { label: '(', prob: 0.24 },
-      { label: 'const', prob: 0.14 },
-      { label: 'if', prob: 0.11 },
-      { label: 'x', prob: 0.09 },
-    ]
-  }
-  if (spec.modality === 'vlm') {
-    return [
-      { label: 'The', prob: 0.36 },
-      { label: 'image', prob: 0.27 },
-      { label: 'shows', prob: 0.18 },
-      { label: 'a', prob: 0.12 },
-      { label: 'scene', prob: 0.07 },
-    ]
-  }
-
-  const bank = ['the', 'a', 'in', 'of', 'to', 'and', 'is', 'that', 'with', 'for']
-  const seed = fnv1a32(`${spec.name}:${lower}`)
-  const picks: { label: string; score: number }[] = []
-  const used = new Set<string>()
-  for (let k = 0; k < 5; k++) {
-    let idx = (seed + k * 7) % bank.length
-    while (used.has(bank[idx])) idx = (idx + 1) % bank.length
-    used.add(bank[idx])
-    picks.push({ label: bank[idx], score: 2.2 - k * 0.45 })
-  }
-  const maxS = picks[0].score
-  const exps = picks.map(p => Math.exp(p.score - maxS))
-  const sum = exps.reduce((a, b) => a + b, 0)
-  return picks.map((p, i) => ({ label: p.label, prob: exps[i] / sum }))
-}
-
-function buildVisionPredictions(vision: VisionSpec): FlowPrediction[] {
-  if (vision.head_type === 'classifier') {
-    return [
-      { label: 'tabby cat', prob: 0.62 },
-      { label: 'tiger cat', prob: 0.18 },
-      { label: 'Egyptian cat', prob: 0.11 },
-      { label: 'lynx', prob: 0.05 },
-      { label: 'Siamese cat', prob: 0.04 },
-    ]
-  }
-  if (vision.head_type === 'projection') {
-    return [
-      { label: 'a photo of a subject', prob: 0.48 },
-      { label: 'close-up studio shot', prob: 0.23 },
-      { label: 'natural daylight scene', prob: 0.14 },
-      { label: 'textured foreground', prob: 0.09 },
-      { label: 'high-contrast object', prob: 0.06 },
-    ]
-  }
-  return [
-    { label: '[CLS] global feature', prob: 0.51 },
-    { label: 'salient foreground', prob: 0.22 },
-    { label: 'spatial structure', prob: 0.13 },
-    { label: 'texture descriptor', prob: 0.09 },
-    { label: 'background context', prob: 0.05 },
-  ]
 }
 
 function collectTreeIds(root: SemanticNode | null | undefined): Set<string> {
@@ -532,530 +377,6 @@ function createIdResolver(tree: SemanticNode | null | undefined, layout: Diagram
   }
 
   return { pick, has }
-}
-
-function projectorDesc(proj: ProjectorSpec, grid: VisionPatchGrid): { title: string; subtitle: string; formula: string } {
-  const np = grid.numPatches
-  const nm = grid.mergedTokens
-  switch (proj.kind) {
-    case 'qwen_spatial_merger':
-      return {
-        title: `${proj.spatial_merge_size}x${proj.spatial_merge_size} Spatial Merger`,
-        subtitle: `Merges ${np} patches into ${nm} multimodal tokens`,
-        formula: `MLP(RMSNorm(concat_${proj.spatial_merge_size}x${proj.spatial_merge_size}(Z_vis)))`,
-      }
-    case 'pixel_unshuffle_mlp':
-      return {
-        title: 'Pixel-Unshuffle + MLP Projector',
-        subtitle: `Downsamples ${np} patches to ${nm} tokens (${proj.in_dim} -> ${proj.out_dim})`,
-        formula: `Linear2(GELU(Linear1(LN(PixelUnshuffle(Z_vis)))))`,
-      }
-    case 'gemma3_avg_pool_proj':
-      return {
-        title: 'AvgPool2d + Linear Projector',
-        subtitle: `Pools ${np} patches to ${nm} visual tokens`,
-        formula: `RMSNorm(AvgPool2d(Z_vis)) · W_mm`,
-      }
-    case 'pixtral_patch_merger':
-      return {
-        title: 'Pixtral Patch Merger',
-        subtitle: `Merges ${proj.spatial_merge_size}x${proj.spatial_merge_size} spatial blocks (${np} -> ${nm})`,
-        formula: `W_merge · RMSNorm(concat(Z_vis))`,
-      }
-    case 'mlp2x_gelu':
-      return {
-        title: '2-Layer MLP Projector',
-        subtitle: `Projects ${nm} visual tokens (${proj.in_dim} -> ${proj.out_dim})`,
-        formula: `W_2 · GELU(W_1 · Z_vis + b_1) + b_2`,
-      }
-    default:
-      return {
-        title: 'Linear Multimodal Projector',
-        subtitle: `Projects ${nm} visual tokens (${proj.in_dim} -> ${proj.out_dim})`,
-        formula: `W_mm · Z_vis`,
-      }
-  }
-}
-
-function buildVisionStages(opts: {
-  spec: ArchSpec
-  vision: VisionSpec
-  grid: VisionPatchGrid
-  Lv: number
-  isStandalone: boolean
-  resolver: IdResolver
-}): RawFlowStage[] {
-  const { spec, vision, grid, Lv, isStandalone, resolver } = opts
-  const Dv = vision.hidden_size
-  const Iv = vision.intermediate_size
-  const vHeads = vision.attention.num_heads
-  const vHeadDim = vision.attention.head_dim
-  const vQDim = vHeads * vHeadDim
-  const vKvHeads = vision.attention.num_kv_heads
-  const vKvDim = vKvHeads * vHeadDim
-  const Np = grid.numPatches
-  const Ntok = grid.totalVisionTokens
-
-  const isFullWindowBlock =
-    vision.attention.attention_mode === 'windowed_plus_full' &&
-    Boolean(vision.attention.fullatt_block_indexes?.includes(Lv))
-  const vMask: AttentionMaskKind =
-    vision.attention.attention_mode === 'windowed_plus_full' && !isFullWindowBlock
-      ? 'windowed'
-      : 'bidirectional'
-
-  const patchSize = grid.patchSize
-  const patchLabels = Array.from({ length: Math.min(8, Ntok) }, (_, i) =>
-    grid.hasCls && i === 0 ? '[CLS]' : `P${i}`
-  )
-  const visAttnMatrix = buildAttentionMatrix({
-    size: patchLabels.length,
-    mask: vMask,
-    seed: fnv1a32(`${spec.name}:vis:${Lv}`),
-    windowSize: vision.attention.window_size ? Math.max(2, Math.round(vision.attention.window_size / patchSize)) : null,
-    rowLabels: patchLabels,
-    colLabels: patchLabels,
-  })
-
-  const stages: RawFlowStage[] = []
-  const imgShape =
-    grid.temporalPatchSize != null
-      ? `[1, ${grid.channels}, ${grid.temporalPatchSize}, ${grid.imageHeight}, ${grid.imageWidth}]`
-      : `[1, ${grid.channels}, ${grid.imageHeight}, ${grid.imageWidth}]`
-
-  stages.push({
-    id: 'image_input',
-    title: 'Input Image',
-    subtitle: `${grid.imageWidth}x${grid.imageHeight} RGB (${grid.rows}x${grid.cols} patch grid)`,
-    formula: `I in R^{${grid.channels} x ${grid.imageHeight} x ${grid.imageWidth}}`,
-    role: 'input',
-    targetNodeIds: resolver.pick(['image_input']),
-    edgeFlowFromIds: [],
-    edgeFlowToIds: resolver.pick(['vision_patch_embed']),
-    tensorShape: imgShape,
-    minPreset: 1,
-  })
-
-  const patchAfterIds = resolver.pick(
-    ['vision_cls_reg', 'vision_pos_embed', 'vision_pre_norm', `vision_layer_${Lv}_norm1`],
-    ['vision_layers_container']
-  )
-  stages.push({
-    id: 'patch_embed',
-    title:
-      vision.patch_embed_kind === 'conv3d'
-        ? 'Conv3d Patchify Sweep'
-        : vision.patch_embed_kind === 'linear'
-          ? 'Linear Patch Projection'
-          : 'Conv2d Patchify Sweep',
-    subtitle: `${grid.rows}x${grid.cols} = ${Np} patches (${patchSize}x${patchSize}px -> D_v=${Dv})`,
-    formula:
-      vision.patch_embed_kind === 'conv3d'
-        ? `Conv3d(I, k=(${grid.temporalPatchSize ?? 2},${patchSize},${patchSize}), s=(${grid.temporalPatchSize ?? 2},${patchSize},${patchSize}))`
-        : vision.patch_embed_kind === 'linear'
-          ? `Linear(Flatten(patches ${patchSize}x${patchSize}), ${grid.channels * patchSize * patchSize} -> ${Dv})`
-          : `Conv2d(I, k=${patchSize}x${patchSize}, s=${patchSize})`,
-    role: 'vision',
-    targetNodeIds: resolver.pick(['vision_patch_embed']),
-    edgeFlowFromIds: resolver.pick(['image_input']),
-    edgeFlowToIds: patchAfterIds,
-    tensorShape: `[1, ${Np}, ${Dv}]`,
-    minPreset: 1,
-  })
-
-  if (
-    vision.has_cls_token ||
-    vision.num_register_tokens > 0 ||
-    vision.positional === 'learned_abs' ||
-    vision.positional === 'gated_tile_learned'
-  ) {
-    const clsPosTargets = resolver.pick(['vision_cls_reg', 'vision_pos_embed'], ['vision_patch_embed'])
-    const parts: string[] = []
-    if (vision.has_cls_token) parts.push('[CLS]')
-    if (vision.num_register_tokens > 0) parts.push(`${vision.num_register_tokens} Reg`)
-    if (vision.positional === 'learned_abs' || vision.positional === 'gated_tile_learned') {
-      parts.push('PosEmbed')
-    }
-    const hasLearnedPos =
-      vision.positional === 'learned_abs' || vision.positional === 'gated_tile_learned'
-    const baseSeq =
-      vision.has_cls_token || vision.num_register_tokens > 0
-        ? `[${vision.has_cls_token ? 'x_cls; ' : ''}${vision.num_register_tokens > 0 ? 'x_reg; ' : ''}P_1..P_${Np}]`
-        : 'P'
-    stages.push({
-      id: 'cls_pos_embed',
-      title: parts.join(' + '),
-      subtitle: `${Ntok} vision tokens (${Np} patches${vision.has_cls_token ? ' + 1 CLS' : ''}${vision.num_register_tokens > 0 ? ` + ${vision.num_register_tokens} Reg` : ''})`,
-      formula: hasLearnedPos ? `Z_0 = ${baseSeq} + E_pos` : `Z_0 = ${baseSeq}`,
-      role: 'vision',
-      targetNodeIds: clsPosTargets,
-      edgeFlowFromIds: resolver.pick(['vision_patch_embed']),
-      edgeFlowToIds: resolver.pick(['vision_pre_norm', `vision_layer_${Lv}_norm1`]),
-      tensorShape: `[1, ${Ntok}, ${Dv}]`,
-      minPreset: 1,
-    })
-  }
-
-  if (vision.pre_norm) {
-    stages.push({
-      id: 'vision_pre_norm',
-      title: `Vision Pre-${vision.norm_type === 'rmsnorm' ? 'RMSNorm' : 'LayerNorm'}`,
-      subtitle: `Normalizes ${Ntok} patch embeddings before encoder blocks`,
-      formula: vision.norm_type === 'rmsnorm' ? 'Z_0 / RMS(Z_0) * gamma' : 'LN(Z_0)',
-      role: 'aggregate',
-      targetNodeIds: resolver.pick(['vision_pre_norm']),
-      edgeFlowFromIds: resolver.pick(['vision_pos_embed', 'vision_cls_reg', 'vision_patch_embed']),
-      edgeFlowToIds: resolver.pick([`vision_layer_${Lv}_norm1`]),
-      tensorShape: `[1, ${Ntok}, ${Dv}]`,
-      minPreset: isStandalone ? 1 : 2,
-    })
-  }
-
-  const vAttnId = `vision_layer_${Lv}_attention`
-  const vNorm1Id = `vision_layer_${Lv}_norm1`
-  const vRes1Id = `vision_layer_${Lv}_res1`
-  const vNorm2Id = `vision_layer_${Lv}_norm2`
-  const vFfnId = `vision_layer_${Lv}_ffn`
-  const vRes2Id = `vision_layer_${Lv}_res2`
-
-  stages.push({
-    id: 'vision_norm_1',
-    title: `Vision ${vision.norm_type === 'rmsnorm' ? 'RMSNorm' : 'LayerNorm'} 1 (Lv=${Lv})`,
-    subtitle: `Pre-attention patch normalization [${Dv}]`,
-    formula: vision.norm_type === 'rmsnorm' ? 'x / RMS(x) * gamma_1' : 'LN_1(x)',
-    role: 'aggregate',
-    targetNodeIds: resolver.pick([vNorm1Id]),
-    edgeFlowFromIds: resolver.pick(['vision_pre_norm', 'vision_pos_embed', 'vision_cls_reg', 'vision_patch_embed']),
-    edgeFlowToIds: resolver.pick([vAttnId]),
-    tensorShape: `[1, ${Ntok}, ${Dv}]`,
-    minPreset: isStandalone ? 1 : 2,
-  })
-
-  stages.push({
-    id: 'vision_attention',
-    title: isStandalone
-      ? `Vision ${vMask === 'windowed' ? 'Windowed ' : ''}Bidirectional Attention`
-      : `Vision Encoder (L=${vision.num_layers}, Lv=${Lv})`,
-    subtitle: `${vHeads} heads, d=${vHeadDim} · ${vMask === 'windowed' ? `Windowed (${vision.attention.window_size}px)` : 'All-to-all bidirectional (no causal mask)'}`,
-    formula: `Softmax((Q_v · K_v^T) / sqrt(${vHeadDim})) · V_v`,
-    role: 'vision',
-    targetNodeIds: resolver.pick([vAttnId], ['vision_layers_container']),
-    edgeFlowFromIds: resolver.pick([vNorm1Id]),
-    edgeFlowToIds: resolver.pick([vRes1Id]),
-    tensorShape: `[1, ${Ntok}, ${Dv}]`,
-    attentionMatrix: visAttnMatrix,
-    minPreset: 1,
-  })
-
-  const visQkvIds = vision.attention.qkv_fused
-    ? [`vision_layer_${Lv}_qkv_fused`]
-    : [`vision_layer_${Lv}_q_proj`, `vision_layer_${Lv}_k_proj`, `vision_layer_${Lv}_v_proj`]
-
-  stages.push({
-    id: 'vision_qkv_proj',
-    title: 'Vision Q, K, V Projections',
-    subtitle: `${Dv} -> Q[${vQDim}], K[${vKvDim}], V[${vKvDim}]`,
-    formula: 'Q_v, K_v, V_v = x · W_qkv',
-    role: 'weights',
-    targetNodeIds: resolver.pick(visQkvIds, [vAttnId]),
-    edgeFlowFromIds: resolver.pick([vNorm1Id]),
-    edgeFlowToIds: resolver.pick([
-      `vision_layer_${Lv}_qk_norm`,
-      `vision_layer_${Lv}_rope_2d`,
-      `vision_layer_${Lv}_scores`,
-      vAttnId,
-    ]),
-    tensorShape:
-      vKvHeads !== vHeads
-        ? `Q:[1,${vHeads},${Ntok},${vHeadDim}], KV:[1,${vKvHeads},${Ntok},${vHeadDim}]`
-        : `[1, ${vHeads}, ${Ntok}, ${vHeadDim}]`,
-    minPreset: 2,
-  })
-
-  if (vision.attention.qk_norm) {
-    stages.push({
-      id: 'vision_qk_norm',
-      title: 'Vision QK-Norm',
-      subtitle: `Normalizes vision Q & K [${Dv}]`,
-      formula: 'Q_v = Norm(Q_v), K_v = Norm(K_v)',
-      role: 'aggregate',
-      targetNodeIds: resolver.pick([`vision_layer_${Lv}_qk_norm`], [vAttnId]),
-      edgeFlowFromIds: resolver.pick(visQkvIds, [vAttnId]),
-      edgeFlowToIds: resolver.pick([`vision_layer_${Lv}_rope_2d`, `vision_layer_${Lv}_scores`, vAttnId]),
-      tensorShape: `[1, ${vHeads}, ${Ntok}, ${vHeadDim}]`,
-      minPreset: 2,
-    })
-  }
-
-  if (vision.positional === 'rope_2d') {
-    stages.push({
-      id: 'vision_rope_2d',
-      title: '2D Spatial RoPE (Row, Col)',
-      subtitle: `Rotates Q_v & K_v by (y, x) patch coords (theta=${vision.rope_theta ?? 10000})`,
-      formula: 'R_2D(row, col) · [Q_v, K_v]',
-      role: 'vision',
-      targetNodeIds: resolver.pick([`vision_layer_${Lv}_rope_2d`], [vAttnId]),
-      edgeFlowFromIds: resolver.pick([`vision_layer_${Lv}_qk_norm`, ...visQkvIds], [vAttnId]),
-      edgeFlowToIds: resolver.pick([`vision_layer_${Lv}_scores`, vAttnId]),
-      tensorShape: `[1, ${vHeads}, ${Ntok}, ${vHeadDim}]`,
-      minPreset: 2,
-    })
-  }
-
-  stages.push({
-    id: 'vision_attn_scores_softmax',
-    title: vMask === 'windowed' ? 'Windowed Bidirectional Softmax' : 'Bidirectional Attention Softmax',
-    subtitle:
-      vMask === 'windowed'
-        ? `Windowed patch attention [${vHeads}, ${Ntok}, ${Ntok}] (W=${vision.attention.window_size ?? 'local'}px, no causal mask)`
-        : `Full patch-to-patch matrix [${vHeads}, ${Ntok}, ${Ntok}] (no causal mask)`,
-    formula:
-      vMask === 'windowed'
-        ? `A_vis = Softmax(Q_v · K_v^T / sqrt(${vHeadDim}) + M_win)`
-        : `A_vis = Softmax(Q_v · K_v^T / sqrt(${vHeadDim}))`,
-    role: 'aggregate',
-    targetNodeIds: resolver.pick([`vision_layer_${Lv}_scores`, `vision_layer_${Lv}_softmax_bidir`], [vAttnId]),
-    edgeFlowFromIds: resolver.pick([`vision_layer_${Lv}_rope_2d`, ...visQkvIds], [vAttnId]),
-    edgeFlowToIds: resolver.pick([`vision_layer_${Lv}_ctx`, vAttnId]),
-    tensorShape: `[1, ${vHeads}, ${Ntok}, ${Ntok}]`,
-    attentionMatrix: visAttnMatrix,
-    minPreset: 3,
-  })
-
-  stages.push({
-    id: 'vision_attn_context',
-    title: 'Patch Value Aggregation',
-    subtitle: `Weighted sum over all visible patches [1, ${Ntok}, ${vQDim}]`,
-    formula: 'Context_v = A_vis · V_v',
-    role: 'vision',
-    targetNodeIds: resolver.pick([`vision_layer_${Lv}_ctx`], [vAttnId]),
-    edgeFlowFromIds: resolver.pick([`vision_layer_${Lv}_softmax_bidir`], [vAttnId]),
-    edgeFlowToIds: resolver.pick([`vision_layer_${Lv}_o_proj`], [vAttnId]),
-    tensorShape: `[1, ${Ntok}, ${vQDim}]`,
-    minPreset: 3,
-  })
-
-  stages.push({
-    id: 'vision_o_proj',
-    title: 'Vision Output Projection',
-    subtitle: `${vQDim} -> ${Dv}`,
-    formula: 'O_v = Context_v · W_o',
-    role: 'weights',
-    targetNodeIds: resolver.pick([`vision_layer_${Lv}_o_proj`], [vAttnId]),
-    edgeFlowFromIds: resolver.pick([`vision_layer_${Lv}_ctx`], [vAttnId]),
-    edgeFlowToIds: resolver.pick([`vision_layer_${Lv}_ls1`, vRes1Id]),
-    tensorShape: `[1, ${Ntok}, ${Dv}]`,
-    minPreset: 2,
-  })
-
-  if (vision.layerscale) {
-    stages.push({
-      id: 'vision_layerscale_1',
-      title: 'Vision LayerScale lambda_1',
-      subtitle: `Per-channel residual scaling [${Dv}]`,
-      formula: 'diag(lambda_1) · Attn_v(x)',
-      role: 'aggregate',
-      targetNodeIds: resolver.pick([`vision_layer_${Lv}_ls1`], [vRes1Id]),
-      edgeFlowFromIds: resolver.pick([vAttnId]),
-      edgeFlowToIds: resolver.pick([vRes1Id]),
-      tensorShape: `[1, ${Ntok}, ${Dv}]`,
-      minPreset: 2,
-    })
-  }
-
-  stages.push({
-    id: 'vision_residual_1',
-    title: 'Vision Residual Add 1',
-    subtitle: `Skip connection around bidirectional attention [1, ${Ntok}, ${Dv}]`,
-    formula: 'h_v = Z_v + Attn_v(Norm1(Z_v))',
-    role: 'activation',
-    targetNodeIds: resolver.pick([vRes1Id]),
-    edgeFlowFromIds: resolver.pick([`vision_layer_${Lv}_ls1`, vAttnId]),
-    edgeFlowToIds: resolver.pick([vNorm2Id]),
-    tensorShape: `[1, ${Ntok}, ${Dv}]`,
-    minPreset: isStandalone ? 1 : 2,
-  })
-
-  stages.push({
-    id: 'vision_norm_2',
-    title: `Vision ${vision.norm_type === 'rmsnorm' ? 'RMSNorm' : 'LayerNorm'} 2`,
-    subtitle: `Pre-MLP patch normalization [${Dv}]`,
-    formula: vision.norm_type === 'rmsnorm' ? 'h_v / RMS(h_v) * gamma_2' : 'LN_2(h_v)',
-    role: 'aggregate',
-    targetNodeIds: resolver.pick([vNorm2Id]),
-    edgeFlowFromIds: resolver.pick([vRes1Id]),
-    edgeFlowToIds: resolver.pick([vFfnId]),
-    tensorShape: `[1, ${Ntok}, ${Dv}]`,
-    minPreset: isStandalone ? 1 : 2,
-  })
-
-  const isVisSwiglu = vision.mlp_type === 'swiglu'
-  stages.push({
-    id: 'vision_mlp',
-    title: isVisSwiglu ? 'Vision SwiGLU Feed-Forward' : 'Vision MLP Feed-Forward',
-    subtitle: `${Dv} -> ${Iv} -> ${Dv} (${vision.activation.toUpperCase()})`,
-    formula: isVisSwiglu ? 'W_down · (SiLU(W_gate · x) * (W_up · x))' : `W_fc2 · ${vision.activation.toUpperCase()}(W_fc1 · x)`,
-    role: 'weights',
-    targetNodeIds: resolver.pick([vFfnId]),
-    edgeFlowFromIds: resolver.pick([vNorm2Id]),
-    edgeFlowToIds: resolver.pick([`vision_layer_${Lv}_ls2`, vRes2Id]),
-    tensorShape: `[1, ${Ntok}, ${Dv}]`,
-    minPreset: isStandalone ? 1 : 2,
-  })
-
-  if (isVisSwiglu) {
-    stages.push(
-      {
-        id: 'vision_ffn_gate_up',
-        title: 'Vision Gate & Up Projections',
-        subtitle: `Expands ${Dv} -> ${Iv}`,
-        formula: 'g = x · W_gate, u = x · W_up',
-        role: 'weights',
-        targetNodeIds: resolver.pick([`vision_layer_${Lv}_gate_proj`, `vision_layer_${Lv}_up_proj`], [vFfnId]),
-        edgeFlowFromIds: resolver.pick([vNorm2Id]),
-        edgeFlowToIds: resolver.pick([`vision_layer_${Lv}_act`, `vision_layer_${Lv}_hadamard`], [vFfnId]),
-        tensorShape: `[1, ${Ntok}, ${Iv}]`,
-        minPreset: 3,
-      },
-      {
-        id: 'vision_ffn_down',
-        title: 'Vision Down Projection',
-        subtitle: `Compresses ${Iv} -> ${Dv}`,
-        formula: 'y = (SiLU(g) * u) · W_down',
-        role: 'weights',
-        targetNodeIds: resolver.pick([`vision_layer_${Lv}_down_proj`], [vFfnId]),
-        edgeFlowFromIds: resolver.pick([`vision_layer_${Lv}_hadamard`], [vFfnId]),
-        edgeFlowToIds: resolver.pick([vRes2Id]),
-        tensorShape: `[1, ${Ntok}, ${Dv}]`,
-        minPreset: 3,
-      }
-    )
-  } else {
-    stages.push(
-      {
-        id: 'vision_ffn_fc1',
-        title: 'Vision MLP FC1 + Activation',
-        subtitle: `Expands ${Dv} -> ${Iv} (${vision.activation.toUpperCase()})`,
-        formula: `a = ${vision.activation.toUpperCase()}(x · W_fc1 + b_1)`,
-        role: 'weights',
-        targetNodeIds: resolver.pick([`vision_layer_${Lv}_fc1`, `vision_layer_${Lv}_act`], [vFfnId]),
-        edgeFlowFromIds: resolver.pick([vNorm2Id]),
-        edgeFlowToIds: resolver.pick([`vision_layer_${Lv}_fc2`], [vFfnId]),
-        tensorShape: `[1, ${Ntok}, ${Iv}]`,
-        minPreset: 3,
-      },
-      {
-        id: 'vision_ffn_fc2',
-        title: 'Vision MLP FC2',
-        subtitle: `Projects ${Iv} -> ${Dv}`,
-        formula: 'y = a · W_fc2 + b_2',
-        role: 'weights',
-        targetNodeIds: resolver.pick([`vision_layer_${Lv}_fc2`], [vFfnId]),
-        edgeFlowFromIds: resolver.pick([`vision_layer_${Lv}_act`], [vFfnId]),
-        edgeFlowToIds: resolver.pick([vRes2Id]),
-        tensorShape: `[1, ${Ntok}, ${Dv}]`,
-        minPreset: 3,
-      }
-    )
-  }
-
-  if (vision.layerscale) {
-    stages.push({
-      id: 'vision_layerscale_2',
-      title: 'Vision LayerScale lambda_2',
-      subtitle: `Per-channel MLP scaling [${Dv}]`,
-      formula: 'diag(lambda_2) · MLP_v(h_v)',
-      role: 'aggregate',
-      targetNodeIds: resolver.pick([`vision_layer_${Lv}_ls2`], [vRes2Id]),
-      edgeFlowFromIds: resolver.pick([vFfnId]),
-      edgeFlowToIds: resolver.pick([vRes2Id]),
-      tensorShape: `[1, ${Ntok}, ${Dv}]`,
-      minPreset: 2,
-    })
-  }
-
-  stages.push({
-    id: 'vision_residual_2',
-    title: 'Vision Residual Add 2',
-    subtitle: `Completes vision encoder block ${Lv + 1}/${vision.num_layers} [1, ${Ntok}, ${Dv}]`,
-    formula: 'Z_{Lv+1} = h_v + MLP_v(Norm2(h_v))',
-    role: 'activation',
-    targetNodeIds: resolver.pick([vRes2Id]),
-    edgeFlowFromIds: resolver.pick([`vision_layer_${Lv}_ls2`, vFfnId]),
-    edgeFlowToIds: resolver.pick(
-      vision.num_global_layers > 0
-        ? ['vision_global_layers_container']
-        : vision.post_norm
-          ? ['vision_post_norm']
-          : isStandalone
-            ? ['vision_head']
-            : ['vision_projector']
-    ),
-    tensorShape: `[1, ${Ntok}, ${Dv}]`,
-    minPreset: isStandalone ? 1 : 2,
-  })
-
-  if (vision.num_global_layers > 0) {
-    stages.push({
-      id: 'vision_global_encoder',
-      title: `${vision.num_global_layers}x Global Gated Vision Blocks`,
-      subtitle: `Cross-tile global attention across ${vision.max_num_tiles ?? 4} image tiles`,
-      formula: 'Z_g = Z + tanh(g_attn) * GlobalAttn(Z)',
-      role: 'vision',
-      targetNodeIds: resolver.pick(['vision_global_layers_container'], [vRes2Id]),
-      edgeFlowFromIds: resolver.pick([vRes2Id]),
-      edgeFlowToIds: resolver.pick(['vision_post_norm', 'vision_projector']),
-      tensorShape: `[1, ${Ntok}, ${Dv}]`,
-      minPreset: 1,
-    })
-  }
-
-  if (vision.post_norm) {
-    stages.push({
-      id: 'vision_post_norm',
-      title: `Vision Post-${vision.norm_type === 'rmsnorm' ? 'RMSNorm' : 'LayerNorm'}`,
-      subtitle: `Final vision encoder normalization [${Dv}]`,
-      formula: vision.norm_type === 'rmsnorm' ? 'Z_L / RMS(Z_L) * gamma' : 'LN_post(Z_L)',
-      role: 'aggregate',
-      targetNodeIds: resolver.pick(['vision_post_norm']),
-      edgeFlowFromIds: resolver.pick(['vision_global_layers_container', vRes2Id]),
-      edgeFlowToIds: resolver.pick(isStandalone ? ['vision_head'] : ['vision_projector']),
-      tensorShape: `[1, ${Ntok}, ${Dv}]`,
-      minPreset: 1,
-    })
-  }
-
-  if (isStandalone) {
-    const outDim = vision.num_labels ?? vision.projection_dim ?? Dv
-    stages.push({
-      id: 'vision_head',
-      title:
-        vision.head_type === 'classifier'
-          ? 'Image Classifier Head'
-          : vision.head_type === 'projection'
-            ? 'Contrastive Projection Head'
-            : vision.head_type === 'map_head'
-              ? 'SigLIP MAP Attention Pool'
-              : 'Vision Pooler Head',
-      subtitle:
-        vision.head_type === 'classifier'
-          ? `Softmax over ${outDim} visual classes`
-          : `Pools ${Ntok} visual tokens into [${outDim}]`,
-      formula:
-        vision.head_type === 'classifier'
-          ? 'Softmax(W_cls · Pool(Z_L) + b)'
-          : 'Head(Z_L)',
-      role: 'output',
-      targetNodeIds: resolver.pick(['vision_head'], ['vision_post_norm', vRes2Id]),
-      edgeFlowFromIds: resolver.pick(['vision_post_norm', vRes2Id]),
-      edgeFlowToIds: [],
-      tensorShape: `[1, ${outDim}]`,
-      topPredictions: buildVisionPredictions(vision),
-      minPreset: 1,
-    })
-  }
-
-  return stages
 }
 
 function buildTextStreamInputStages(opts: {
@@ -1129,13 +450,9 @@ function buildDecoderLayerAndHeadStages(opts: {
 }): RawFlowStage[] {
   const { spec, tokens, prompt, L, seqLen: S, incomingNodeIds, isVlmPrefixBidir, prefixLen, resolver } = opts
   const H = spec.hidden_size
-  const I = spec.intermediate_size
   const qHeads = spec.attention.num_heads
   const kvHeads = spec.attention.num_kv_heads
   const headDim = spec.attention.head_dim
-  const qDim = qHeads * headDim
-  const kvDim = kvHeads * headDim
-  const normName = spec.norm_type === 'layernorm' ? 'LayerNorm' : 'RMSNorm'
 
   const norm1Id = `layer_${L}_norm1`
   const postAttnNormId = `layer_${L}_post_attn_norm`
@@ -1184,20 +501,39 @@ function buildDecoderLayerAndHeadStages(opts: {
     colLabels: tokLabels,
   })
 
-  const stages: RawFlowStage[] = []
-
-  const norm1Stage: RawFlowStage = {
-    id: 'norm_1',
-    title: spec.norm_mode === 'post' ? `Post-Attn ${normName} (L=${L})` : `${normName} 1 (L=${L})`,
-    subtitle: spec.norm_mode === 'post' ? `Normalizes attention output [${H}]` : `Normalizes residual stream [${H}]`,
-    formula: spec.norm_type === 'layernorm' ? 'LN_1(x) = (x - mu)/sigma * gamma + beta' : 'RMSNorm(x) = x / sqrt(mean(x^2)+eps) * gamma',
-    role: 'aggregate',
-    targetNodeIds: resolver.pick([norm1Id]),
-    edgeFlowFromIds: spec.norm_mode === 'post' ? resolver.pick([attnId]) : incomingNodeIds,
-    edgeFlowToIds: spec.norm_mode === 'post' ? resolver.pick([res1Id]) : resolver.pick([attnId]),
-    tensorShape: `[1, ${S}, ${H}]`,
-    minPreset: 1,
+  const normDetected = normBlock.detect({ spec, layerIdx: L })!
+  const ioDetected = ioBlock.detect({ spec, isEncoder })!
+  const resolveIds = (candidates: string[], fallback?: string[]) => resolver.pick(candidates, fallback)
+  const baseFlowCtx = {
+    spec,
+    layerIdx: L,
+    preset: 3 as const,
+    stagePrefix: '',
+    activeMask: maskKind,
+    hasRope: true,
+    isEncoder,
+    isVlmPrefixBidir,
+    prefixLen,
+    prompt,
+    tokens: tokens.map(t => t.text),
+    kvBytes: null,
+    seqLen: S,
+    attentionMatrix: attnMatrix,
+    resolveIds,
+    norm1Ids: resolver.pick([norm1Id]),
+    res1Ids: resolver.pick([res1Id]),
+    incomingIds: spec.norm_mode === 'post' ? incomingNodeIds : resolver.pick([norm1Id]),
+    postAttnNormIds: resolver.pick([postAttnNormId]),
+    norm2Ids: resolver.pick([norm2Id]),
+    res2Ids: resolver.pick([res2Id]),
+    postFfnNormIds: resolver.pick([postFfnNormId]),
+    attnNodeId: attnId,
+    ffnNodeId: ffnId,
+    isMoe,
   }
+
+  const stages: RawFlowStage[] = []
+  const norm1Stage: RawFlowStage = buildNormFlowStage(normDetected, 'norm_1', baseFlowCtx)
 
   const table = tableAt(spec, L)
   if (table) {
@@ -1220,552 +556,77 @@ function buildDecoderLayerAndHeadStages(opts: {
     norm1Stage.edgeFlowFromIds = update
   }
 
-  const attnMacroStage: RawFlowStage = {
-    id: 'attention',
-    title: isCrossLayer
-      ? `Cross-Attention (L=${L})`
-      : spec.attention.kind === 'MLA'
-        ? `Multi-Head Latent Attention (L=${L})`
-        : `${spec.attention.kind} Self-Attention (L=${L})`,
-    subtitle: isCrossLayer
-      ? `${qHeads} Q_text heads attending to K_vis, V_vis`
-      : `${qHeads} Q heads, ${kvHeads} KV groups, d=${headDim}${
-          isEncoder
-            ? maskKind === 'windowed'
-              ? ` · Bidirectional Window (W=${spec.attention.sliding_window})`
-              : ' · Bidirectional'
-            : isVlmPrefixBidir
-              ? isSlidingLlm
-                ? ` · Prefix-Bidir + Sliding (W=${spec.attention.sliding_window})`
-                : ' · Prefix-Bidir + Full Causal'
-              : maskKind === 'sliding_window'
-                ? ` · Sliding Window (W=${spec.attention.sliding_window})`
-                : ' · Causal'
-        }`,
-    formula:
-      spec.attention.kind === 'MLA'
-        ? 'Softmax((Q_nope·K_nope^T + Q_rope·K_rope^T) / sqrt(d_qk) + M) · V'
-        : isEncoder
-          ? maskKind === 'windowed'
-            ? `Softmax(Q·K^T / sqrt(${headDim}) + M_window) · V`
-            : `Softmax(Q·K^T / sqrt(${headDim})) · V`
-          : isVlmPrefixBidir
-            ? `Softmax(Q·K^T / sqrt(${headDim}) + M_prefix_bidir) · V`
-            : maskKind === 'sliding_window'
-              ? `Softmax(Q·K^T / sqrt(${headDim}) + M_sliding) · V`
-              : `Softmax(Q·K^T / sqrt(${headDim}) + M_causal) · V`,
-    role: 'activation',
-    targetNodeIds: resolver.pick([attnId]),
-    edgeFlowFromIds: spec.norm_mode === 'post' ? incomingNodeIds : resolver.pick([norm1Id]),
-    edgeFlowToIds: resolver.pick(
-      spec.norm_mode === 'sandwich'
-        ? [postAttnNormId]
-        : spec.norm_mode === 'post'
-          ? [norm1Id]
-          : spec.norm_mode === 'parallel'
-            ? [res2Id]
-            : [res1Id]
-    ),
-    tensorShape: `[1, ${S}, ${H}]`,
-    attentionMatrix: attnMatrix,
-    minPreset: 1,
-  }
-
-  const attnDetailStages: RawFlowStage[] = []
-  if (spec.delta?.streams) {
-    norm1Stage.title = 'Attention hyper-connection'
-    norm1Stage.subtitle = `Mix ${spec.delta.streams} residual streams`
-    norm1Stage.formula = 'X = mix(residual streams)'
-  }
-  if (!delta && spec.delta?.indexBudget) {
-    attnMacroStage.title = `Indexed GQA (L=${L})`
-    attnMacroStage.subtitle = `Sparse attention · index budget ${spec.delta.indexBudget} tokens`
-    attnMacroStage.formula = 'Softmax(Q · Kᵀ / √d + indexed causal mask) · V'
-  }
+  let attnStages: RawFlowStage[] = []
   if (delta) {
-    attnMacroStage.title = `Gated DeltaNet (L=${L})`
-    attnMacroStage.subtitle = `${delta.keyHeads} key heads · ${delta.valueHeads} value heads`
-    attnMacroStage.formula = 'Causal convolution → recurrent delta update → gated output'
-    const steps = deltaSteps(delta, H)
-    const target = (i: number) => resolver.pick([`layer_${L}_${steps[i].id}`], [attnId])
-    steps.forEach(({ id, title, subtitle, formula, width }, i) => {
-      attnDetailStages.push({
-        id, title, subtitle, formula, role: 'activation', minPreset: 2,
-        targetNodeIds: target(i), edgeFlowFromIds: i ? target(i - 1) : resolver.pick([norm1Id]),
-        edgeFlowToIds: i + 1 < steps.length ? target(i + 1) : resolver.pick([res1Id]),
-        tensorShape: id === 'delta_state' ? `[1, ${delta.valueHeads}, ${delta.keyDim}, ${delta.valueDim}]` : `[1, ${S}, ${width}]`,
-      })
-    })
+    attnStages = runBlockFlowStagesForRole('mixer', { spec, layerIdx: L }, baseFlowCtx) ?? []
   } else if (spec.attention.kind === 'MLA' && spec.attention.mla && !isCrossLayer) {
-    const mlaStages = runBlockFlowStagesForRole(
-      'attention',
-      { spec, layerIdx: L },
-      {
-        spec,
-        layerIdx: L,
-        preset: 3,
-        stagePrefix: '',
-        activeMask: maskKind,
-        hasRope: true,
-        isEncoder,
-        kvBytes: null,
-        seqLen: S,
-        attentionMatrix: attnMatrix,
-        resolveIds: (candidates, fallback) => resolver.pick(candidates, fallback),
-        norm1Ids: resolver.pick([norm1Id]),
-        res1Ids: resolver.pick([res1Id]),
-        incomingIds: spec.norm_mode === 'post' ? incomingNodeIds : resolver.pick([norm1Id]),
-        postAttnNormIds: resolver.pick([postAttnNormId]),
-        norm2Ids: resolver.pick([norm2Id]),
-        res2Ids: resolver.pick([res2Id]),
-        postFfnNormIds: resolver.pick([postFfnNormId]),
-        attnNodeId: attnId,
-        ffnNodeId: ffnId,
-      },
-    )
-    if (mlaStages) attnDetailStages.push(...mlaStages)
-  } else {
-    const qkvTargets = isCrossLayer
-      ? [`layer_${L}_cross_q_proj`, `layer_${L}_cross_k_proj`, `layer_${L}_cross_v_proj`]
-      : spec.attention.qkv_fused
-        ? [`layer_${L}_qkv_proj`]
-        : [`layer_${L}_q_proj`, `layer_${L}_k_proj`, `layer_${L}_v_proj`]
-    const qkNormId = isCrossLayer ? `layer_${L}_cross_qk_norm` : `layer_${L}_qk_norm`
-    const ropeId = `layer_${L}_rope`
-    const scoresId = isCrossLayer ? `layer_${L}_cross_scores` : `layer_${L}_attn_scores`
-    const softmaxId = isCrossLayer ? `layer_${L}_cross_softmax` : `layer_${L}_softmax`
-    const ctxId = isCrossLayer ? `layer_${L}_cross_ctx` : `layer_${L}_attn_ctx`
-    const oProjId = isCrossLayer ? `layer_${L}_cross_o_proj` : `layer_${L}_o_proj`
-
-    attnDetailStages.push({
-      id: 'qkv_proj',
-      title: isCrossLayer ? 'Cross-Attn Q_text, K_vis, V_vis Projections' : 'Q, K, V Projections',
-      subtitle: spec.delta ? `${H} → Q + gate [2 × ${qDim}], K/V [${kvDim} each]` : `${H} -> Q[${qDim}], K[${kvDim}], V[${kvDim}]`,
-      formula: spec.delta ? '[Q, gate] = split(X · W_q), K = X · W_k, V = X · W_v' : isCrossLayer ? 'Q = X_txt·W_q, K = Z_vis·W_k, V = Z_vis·W_v' : 'Q = x·W_q, K = x·W_k, V = x·W_v',
-      role: 'weights',
-      targetNodeIds: resolver.pick(qkvTargets, [attnId]),
+    const mlaMacroStage: RawFlowStage = {
+      id: 'attention',
+      title: `Multi-Head Latent Attention (L=${L})`,
+      subtitle: `${qHeads} Q heads, ${kvHeads} KV groups, d=${headDim}${maskKind === 'sliding_window' ? ` · Sliding Window (W=${spec.attention.sliding_window})` : ' · Causal'}`,
+      formula: 'Softmax((Q_nope·K_nope^T + Q_rope·K_rope^T) / sqrt(d_qk) + M) · V',
+      role: 'activation',
+      targetNodeIds: resolver.pick([attnId]),
       edgeFlowFromIds: spec.norm_mode === 'post' ? incomingNodeIds : resolver.pick([norm1Id]),
-      edgeFlowToIds: resolver.pick([qkNormId, ropeId, scoresId, attnId]),
-      tensorShape: isCrossLayer
-        ? `Q:[1,${qHeads},${S},${headDim}], KV:[1,${kvHeads},N_vis,${headDim}]`
-        : kvHeads !== qHeads
-          ? `Q:[1,${qHeads},${S},${headDim}], KV:[1,${kvHeads},${S},${headDim}]`
-          : `[1, ${qHeads}, ${S}, ${headDim}]`,
-      minPreset: 2,
-    })
-
-    if (spec.attention.qk_norm || isCrossLayer) {
-      attnDetailStages.push({
-        id: 'qk_norm',
-        title: 'QK-Norm (RMSNorm on Q & K)',
-        subtitle: spec.attention.qk_norm_per_head === false
-          ? `Before splitting heads: Q[${qDim}], K[${kvDim}]`
-          : `Per-head stabilization [${headDim}]`,
-        formula: 'Q = RMSNorm(Q), K = RMSNorm(K)',
-        role: 'aggregate',
-        targetNodeIds: resolver.pick([qkNormId], [attnId]),
-        edgeFlowFromIds: resolver.pick(qkvTargets, [attnId]),
-        edgeFlowToIds: resolver.pick([ropeId, scoresId, attnId]),
-        tensorShape: `[1, ${qHeads}, ${S}, ${headDim}]`,
-        minPreset: 2,
-      })
+      edgeFlowToIds: resolver.pick(
+        spec.norm_mode === 'sandwich' ? [postAttnNormId] : spec.norm_mode === 'post' ? [norm1Id] : spec.norm_mode === 'parallel' ? [res2Id] : [res1Id]
+      ),
+      tensorShape: `[1, ${S}, ${H}]`,
+      attentionMatrix: attnMatrix,
+      minPreset: 1,
     }
-
-    if (!isCrossLayer && (usesRope(spec, L) || spec.fusion?.mrope_section)) {
-      const isMrope = Boolean(spec.modality === 'vlm' && spec.fusion?.mrope_section)
-      attnDetailStages.push({
-        id: 'rope',
-        title: isMrope ? '3D M-RoPE (T, H, W)' : 'Rotary Position Embedding (RoPE)',
-        subtitle: isMrope
-          ? `Sections [${spec.fusion!.mrope_section!.join(', ')}] · theta=${spec.rope_theta ?? 1000000}`
-          : `Rotates Q, K by token index (theta=${spec.rope_theta ?? 10000})`,
-        formula: isMrope ? 'R_3D(t, h, w) · [Q, K]' : 'R(m, theta) · [Q, K]',
-        role: 'activation',
-        targetNodeIds: resolver.pick([ropeId], [attnId]),
-        edgeFlowFromIds: resolver.pick([qkNormId, ...qkvTargets], [attnId]),
-        edgeFlowToIds: resolver.pick([scoresId, attnId]),
-        tensorShape: `[1, ${qHeads}, ${S}, ${headDim}]`,
-        minPreset: 2,
-      })
-    }
-
-    attnDetailStages.push(
-      {
-        id: 'attn_scores_softmax',
-        title: spec.delta?.indexBudget ? 'Indexed causal mask + softmax' : isCrossLayer
-          ? 'Cross-Attention Softmax'
-          : isEncoder
-            ? maskKind === 'windowed'
-              ? `Bidirectional Window (W=${spec.attention.sliding_window}) + Softmax`
-              : 'Bidirectional Attention + Softmax'
-            : isVlmPrefixBidir
-              ? 'Prefix-Bidirectional + Causal Softmax'
-              : maskKind === 'sliding_window'
-                ? `Sliding Window Causal (W=${spec.attention.sliding_window}) + Softmax`
-                : 'Causal Mask + Softmax',
-        subtitle: spec.delta?.indexBudget ? `Input-dependent selection · budget ${spec.delta.indexBudget}` : isCrossLayer
-          ? `Full attention over visual keys [${qHeads}, ${S}, N_vis]`
-          : isEncoder
-            ? maskKind === 'windowed'
-              ? `Bidirectional local window of ${spec.attention.sliding_window} tokens [${qHeads}, ${S}, ${S}]`
-              : `Every token attends to all other tokens [${qHeads}, ${S}, ${S}]`
-            : isVlmPrefixBidir
-              ? `Bidirectional on image prefix, causal on text [${qHeads}, ${S}, ${S}]`
-              : maskKind === 'sliding_window'
-                ? `Banded lower-triangular i - ${spec.attention.sliding_window} < j <= i [${qHeads}, ${S}, ${S}]`
-                : `Lower-triangular causal mask (upper triangle = 0) [${qHeads}, ${S}, ${S}]`,
-        formula: spec.delta?.indexBudget ? 'Softmax(Q · Kᵀ / √d + indexed causal mask)' : isCrossLayer
-          ? `Softmax(Q_txt · K_vis^T / sqrt(${headDim}))`
-          : isEncoder
-            ? maskKind === 'windowed'
-              ? `Softmax(Q · K^T / sqrt(${headDim}) + M_window)`
-              : `Softmax(Q · K^T / sqrt(${headDim}))`
-            : isVlmPrefixBidir
-              ? `Softmax(Q · K^T / sqrt(${headDim}) + M_prefix_bidir)`
-              : maskKind === 'sliding_window'
-                ? `Softmax(Q · K^T / sqrt(${headDim}) + M_sliding)`
-                : `Softmax(Q · K^T / sqrt(${headDim}) + M_causal)`,
-        role: 'aggregate',
-        targetNodeIds: resolver.pick([scoresId, softmaxId], [attnId]),
-        edgeFlowFromIds: resolver.pick([ropeId, qkNormId, ...qkvTargets], [attnId]),
-        edgeFlowToIds: resolver.pick([ctxId, attnId]),
-        tensorShape: `[1, ${qHeads}, ${S}, ${S}]`,
-        attentionMatrix: attnMatrix,
-        minPreset: 3,
-      },
-      {
-        id: 'attn_context',
-        title: 'Attention Context (Scores · V)',
-        subtitle: `Aggregates V vectors across ${qHeads} heads [1, ${S}, ${qDim}]`,
-        formula: 'Context = P_attn · V',
-        role: 'activation',
-        targetNodeIds: resolver.pick([ctxId], [attnId]),
-        edgeFlowFromIds: resolver.pick([softmaxId], [attnId]),
-        edgeFlowToIds: resolver.pick([oProjId], [attnId]),
-        tensorShape: `[1, ${S}, ${qDim}]`,
-        minPreset: 3,
-      },
-      {
-        id: 'o_proj',
-        title: 'Output Projection (o_proj)',
-        subtitle: `${qDim} -> ${H}`,
-        formula: spec.delta ? 'O = (Context ⊙ sigmoid(gate)) · W_o' : isCrossLayer ? 'O = tanh(gate) * (Context · W_o)' : 'O = Context · W_o',
-        role: 'weights',
-        targetNodeIds: resolver.pick(
-          isCrossLayer ? [oProjId, `layer_${L}_cross_gate`] : [oProjId],
-          [attnId]
-        ),
-        edgeFlowFromIds: resolver.pick([ctxId], [attnId]),
-        edgeFlowToIds: spec.norm_mode === 'post' ? resolver.pick([norm1Id]) : resolver.pick([postAttnNormId, res1Id]),
-        tensorShape: `[1, ${S}, ${H}]`,
-        minPreset: 2,
-      }
-    )
+    const mlaDetails = runBlockFlowStagesForRole('attention', { spec, layerIdx: L }, baseFlowCtx) ?? []
+    attnStages = [mlaMacroStage, ...mlaDetails]
+  } else {
+    attnStages = runBlockFlowStagesForRole('attention', { spec, layerIdx: L }, baseFlowCtx) ?? []
   }
 
+  const [attnMacroStage, ...attnDetailStages] = attnStages
   if (spec.norm_mode === 'post') {
-    stages.push(attnMacroStage, ...attnDetailStages, norm1Stage)
+    if (attnMacroStage) stages.push(attnMacroStage, ...attnDetailStages)
+    stages.push(norm1Stage)
   } else {
-    stages.push(norm1Stage, attnMacroStage, ...attnDetailStages)
+    stages.push(norm1Stage)
+    if (attnMacroStage) stages.push(attnMacroStage, ...attnDetailStages)
   }
 
   if (spec.norm_mode === 'sandwich') {
-    stages.push({
-      id: 'post_attn_norm',
-      title: `Post-Attn ${normName} (L=${L})`,
-      subtitle: `Sandwich norm before residual add [${H}]`,
-      formula: 'RMSNorm_post_attn(O)',
-      role: 'aggregate',
-      targetNodeIds: resolver.pick([postAttnNormId]),
-      edgeFlowFromIds: resolver.pick([attnId]),
-      edgeFlowToIds: resolver.pick([res1Id]),
-      tensorShape: `[1, ${S}, ${H}]`,
-      minPreset: 2,
-    })
+    stages.push(buildNormFlowStage(normDetected, 'post_attn_norm', baseFlowCtx))
   }
 
   if (spec.norm_mode !== 'parallel') {
-    stages.push({
-      id: 'residual_1',
-      title: 'Residual Add 1',
-      subtitle: `Adds attention output to residual stream [1, ${S}, ${H}]`,
-      formula: 'x_mid = x + Attn_out',
-      role: 'activation',
-      targetNodeIds: resolver.pick([res1Id]),
-      edgeFlowFromIds: resolver.pick([postAttnNormId, norm1Id, attnId]),
-      edgeFlowToIds: resolver.pick([norm2Id, ffnId]),
-      tensorShape: `[1, ${S}, ${H}]`,
-      minPreset: 1,
-    })
+    stages.push(buildNormFlowStage(normDetected, 'residual_1', baseFlowCtx))
   }
 
-  const norm2Stage: RawFlowStage = {
-    id: 'norm_2',
-    title: spec.delta?.streams ? 'MLP hyper-connection' : spec.norm_mode === 'post' ? `Post-FFN ${normName} (L=${L})` : `${normName} 2 (L=${L})`,
-    subtitle: spec.delta?.streams ? `Mix ${spec.delta.streams} residual streams` : spec.norm_mode === 'post' ? `Normalizes FFN output [${H}]` : `Normalizes activations before ${isMoe ? 'MoE' : 'FFN'} [${H}]`,
-    formula: spec.delta?.streams ? 'X = mix(residual streams)' : spec.norm_mode === 'post' ? 'RMSNorm_2(FFN(x_mid))' : spec.norm_type === 'layernorm' ? 'LN_2(x_mid)' : 'RMSNorm_2(x_mid)',
-    role: 'aggregate',
-    targetNodeIds: resolver.pick([norm2Id]),
-    edgeFlowFromIds: spec.norm_mode === 'post' ? resolver.pick([ffnId]) : resolver.pick([res1Id]),
-    edgeFlowToIds: spec.norm_mode === 'post' ? resolver.pick([res2Id]) : resolver.pick([ffnId]),
-    tensorShape: `[1, ${S}, ${H}]`,
-    minPreset: 1,
-  }
-
+  const norm2Stage = buildNormFlowStage(normDetected, 'norm_2', baseFlowCtx)
   const moeRouting = buildMoeRouting(spec, L, prompt)
-  const actLabel = (spec.activation || 'silu').toUpperCase()
-  const isGated = spec.is_gated_mlp !== false
-  const moeFlowStages =
-    isMoe && moeRouting
-      ? runBlockFlowStagesForRole(
-          'ffn',
-          { spec, layerIdx: L },
-          {
-            spec,
-            layerIdx: L,
-            preset: 3,
-            stagePrefix: '',
-            activeMask: maskKind,
-            hasRope: true,
-            isEncoder,
-            kvBytes: null,
-            seqLen: S,
-            moeRouting,
-            resolveIds: (candidates, fallback) => resolver.pick(candidates, fallback),
-            norm1Ids: resolver.pick([norm1Id]),
-            res1Ids: resolver.pick([res1Id]),
-            incomingIds: spec.norm_mode === 'post' ? incomingNodeIds : resolver.pick([norm1Id]),
-            postAttnNormIds: resolver.pick([postAttnNormId]),
-            norm2Ids: resolver.pick([norm2Id]),
-            res2Ids: resolver.pick([res2Id]),
-            postFfnNormIds: resolver.pick([postFfnNormId]),
-            attnNodeId: attnId,
-            ffnNodeId: ffnId,
-          },
-        )
-      : null
-
-  const ffnMacroStage: RawFlowStage = moeFlowStages?.[0] ?? {
-    id: 'ffn_or_moe',
-    title: isGated ? `${actLabel === 'SILU' ? 'SwiGLU' : actLabel} Feed-Forward` : '2-Layer MLP Feed-Forward',
-    subtitle: `${H} -> ${I} -> ${H}`,
-    formula: isGated
-      ? `W_down · (${actLabel}(W_gate · x) * (W_up · x))`
-      : `W_fc2 · ${actLabel}(W_fc1 · x)`,
-    role: 'weights',
-    targetNodeIds: resolver.pick([ffnId]),
-    edgeFlowFromIds: spec.norm_mode === 'post' ? resolver.pick([res1Id]) : resolver.pick([norm2Id, res1Id]),
-    edgeFlowToIds: spec.norm_mode === 'post' ? resolver.pick([norm2Id]) : resolver.pick([postFfnNormId, res2Id]),
-    tensorShape: `[1, ${S}, ${H}]`,
-    minPreset: 1,
-  }
-
-  const ffnDetailStages: RawFlowStage[] = []
-  if (moeFlowStages && moeFlowStages.length > 1) {
-    ffnDetailStages.push(...moeFlowStages.slice(1))
-  } else if (isGated) {
-    const hasFused = resolver.has(`layer_${L}_gate_up_fused`)
-    ffnDetailStages.push(
-      {
-        id: 'ffn_gate_up',
-        title: hasFused ? 'Fused Gate+Up Projection' : 'Gate & Up Projections',
-        subtitle: `Expands ${H} -> ${I}`,
-        formula: hasFused ? '[g, u] = x · W_gate_up' : 'g = x · W_gate, u = x · W_up',
-        role: 'weights',
-        targetNodeIds: resolver.pick(
-          hasFused ? [`layer_${L}_gate_up_fused`] : [`layer_${L}_gate_proj`, `layer_${L}_up_proj`],
-          [ffnId]
-        ),
-        edgeFlowFromIds: spec.norm_mode === 'post' ? resolver.pick([res1Id]) : resolver.pick([norm2Id, res1Id]),
-        edgeFlowToIds: resolver.pick([`layer_${L}_act`, `layer_${L}_hadamard`], [ffnId]),
-        tensorShape: `[1, ${S}, ${I}]`,
-        minPreset: 2,
-      },
-      {
-        id: 'ffn_activation',
-        title: `${actLabel}(Gate) * Up`,
-        subtitle: `Gated elementwise product [1, ${S}, ${I}]`,
-        formula: `h_ffn = ${actLabel}(g) * u`,
-        role: 'activation',
-        targetNodeIds: resolver.pick([`layer_${L}_act`, `layer_${L}_hadamard`], [ffnId]),
-        edgeFlowFromIds: resolver.pick(
-          hasFused ? [`layer_${L}_gate_up_fused`] : [`layer_${L}_gate_proj`, `layer_${L}_up_proj`],
-          [ffnId]
-        ),
-        edgeFlowToIds: resolver.pick([`layer_${L}_down_proj`], [ffnId]),
-        tensorShape: `[1, ${S}, ${I}]`,
-        minPreset: 3,
-      },
-      {
-        id: 'ffn_down',
-        title: 'Down Projection (down_proj)',
-        subtitle: `Projects ${I} -> ${H}`,
-        formula: 'y_ffn = h_ffn · W_down',
-        role: 'weights',
-        targetNodeIds: resolver.pick([`layer_${L}_down_proj`], [ffnId]),
-        edgeFlowFromIds: resolver.pick([`layer_${L}_hadamard`], [ffnId]),
-        edgeFlowToIds: spec.norm_mode === 'post' ? resolver.pick([norm2Id]) : resolver.pick([postFfnNormId, res2Id]),
-        tensorShape: `[1, ${S}, ${H}]`,
-        minPreset: 2,
-      }
-    )
-  } else {
-    ffnDetailStages.push(
-      {
-        id: 'ffn_fc1',
-        title: 'MLP Up Projection (fc1)',
-        subtitle: `Expands ${H} -> ${I}`,
-        formula: 'h_1 = x · W_fc1 + b_1',
-        role: 'weights',
-        targetNodeIds: resolver.pick([`layer_${L}_fc1`], [ffnId]),
-        edgeFlowFromIds: spec.norm_mode === 'post' ? resolver.pick([res1Id]) : resolver.pick([norm2Id, res1Id]),
-        edgeFlowToIds: resolver.pick([`layer_${L}_act`], [ffnId]),
-        tensorShape: `[1, ${S}, ${I}]`,
-        minPreset: 2,
-      },
-      {
-        id: 'ffn_activation',
-        title: `${actLabel} Activation`,
-        subtitle: `Elementwise non-linearity [1, ${S}, ${I}]`,
-        formula: `h_act = ${actLabel}(h_1)`,
-        role: 'activation',
-        targetNodeIds: resolver.pick([`layer_${L}_act`], [ffnId]),
-        edgeFlowFromIds: resolver.pick([`layer_${L}_fc1`], [ffnId]),
-        edgeFlowToIds: resolver.pick([`layer_${L}_fc2`], [ffnId]),
-        tensorShape: `[1, ${S}, ${I}]`,
-        minPreset: 3,
-      },
-      {
-        id: 'ffn_fc2',
-        title: 'MLP Down Projection (fc2)',
-        subtitle: `Projects ${I} -> ${H}`,
-        formula: 'y_ffn = h_act · W_fc2 + b_2',
-        role: 'weights',
-        targetNodeIds: resolver.pick([`layer_${L}_fc2`], [ffnId]),
-        edgeFlowFromIds: resolver.pick([`layer_${L}_act`], [ffnId]),
-        edgeFlowToIds: spec.norm_mode === 'post' ? resolver.pick([norm2Id]) : resolver.pick([postFfnNormId, res2Id]),
-        tensorShape: `[1, ${S}, ${H}]`,
-        minPreset: 2,
-      }
-    )
-  }
+  const ffnStages = runBlockFlowStagesForRole(
+    'ffn',
+    { spec, layerIdx: L },
+    { ...baseFlowCtx, moeRouting },
+  ) ?? []
 
   if (spec.norm_mode === 'parallel') {
-    stages.push(ffnMacroStage, ...ffnDetailStages)
+    stages.push(...ffnStages)
   } else if (spec.norm_mode === 'post') {
-    stages.push(ffnMacroStage, ...ffnDetailStages, norm2Stage)
+    stages.push(...ffnStages, norm2Stage)
   } else {
-    stages.push(norm2Stage, ffnMacroStage, ...ffnDetailStages)
+    stages.push(norm2Stage, ...ffnStages)
   }
 
   if (spec.norm_mode === 'sandwich') {
-    stages.push({
-      id: 'post_ffn_norm',
-      title: `Post-FFN ${normName} (L=${L})`,
-      subtitle: `Sandwich norm before residual add [${H}]`,
-      formula: 'RMSNorm_post_ffn(y_ffn)',
-      role: 'aggregate',
-      targetNodeIds: resolver.pick([postFfnNormId]),
-      edgeFlowFromIds: resolver.pick([ffnId]),
-      edgeFlowToIds: resolver.pick([res2Id]),
-      tensorShape: `[1, ${S}, ${H}]`,
-      minPreset: 2,
-    })
+    stages.push(buildNormFlowStage(normDetected, 'post_ffn_norm', baseFlowCtx))
   }
 
-  stages.push({
-    id: 'residual_2',
-    title: 'Residual Add 2',
-    subtitle: `Completes transformer block ${L + 1}/${spec.num_layers} [1, ${S}, ${H}]`,
-    formula: 'x_out = x_mid + FFN_out',
-    role: 'activation',
-    targetNodeIds: resolver.pick([res2Id]),
-    edgeFlowFromIds: resolver.pick([postFfnNormId, norm2Id, ffnId]),
-    edgeFlowToIds: resolver.pick(['final_norm']),
-    tensorShape: `[1, ${S}, ${H}]`,
-    minPreset: 1,
-  })
+  stages.push(buildNormFlowStage(normDetected, 'residual_2', baseFlowCtx))
 
-  const vocabLabel = spec.vocab_size != null ? spec.vocab_size.toLocaleString() : 'vocab'
-  const vocabShape = spec.vocab_size != null ? String(spec.vocab_size) : 'V'
-  const encHead = spec.encoder_head_type ?? 'pooler'
-  if (isEncoder && encHead !== 'masked_lm') {
-    const nl = spec.num_labels ?? 2
-    stages.push(
-      ...(resolver.has('final_norm')
-        ? [
-            {
-              id: 'final_norm',
-              title: `Final ${normName}`,
-              subtitle: `Normalizes final encoder output after ${spec.num_layers} layers [${H}]`,
-              formula: spec.norm_type === 'layernorm' ? 'LN_final(X_L)' : 'RMSNorm_final(X_L)',
-              role: 'aggregate' as const,
-              targetNodeIds: resolver.pick(['final_norm']),
-              edgeFlowFromIds: resolver.pick([res2Id]),
-              edgeFlowToIds: resolver.pick(['lm_head']),
-              tensorShape: `[1, ${S}, ${H}]`,
-              minPreset: 1 as const,
-            },
-          ]
-        : []),
-      {
-        id: 'lm_head',
-        title: encHead === 'classifier' ? 'Classifier / Reranker Head' : 'Sequence Pooling ([CLS] / Mean)',
-        subtitle: encHead === 'classifier' ? `Projects pooled vector ${H} -> ${nl} score${nl === 1 ? '' : 's'}` : `Produces contextualized token & pooled sentence embeddings [${H}]`,
-        formula: encHead === 'classifier' ? 'y = W_cls · tanh(W_pool · h_[CLS])' : 'z = Pool(H_final) ∈ R^H',
-        role: encHead === 'classifier' ? 'weights' : 'output',
-        targetNodeIds: resolver.pick(['lm_head']),
-        edgeFlowFromIds: resolver.pick(['final_norm', res2Id]),
-        edgeFlowToIds: [],
-        tensorShape: encHead === 'classifier' ? `[1, ${nl}]` : `[1, ${S}, ${H}]`,
-        minPreset: 1,
-      }
-    )
-  } else {
-    stages.push(
-      ...(resolver.has('final_norm') || !isEncoder
-        ? [
-            {
-              id: 'final_norm',
-              title: `Final ${normName}`,
-              subtitle: `Normalizes final layer output after ${spec.num_layers} layers [${H}]`,
-              formula: spec.norm_type === 'layernorm' ? 'LN_final(X_L)' : 'RMSNorm_final(X_L)',
-              role: 'aggregate' as const,
-              targetNodeIds: resolver.pick(['final_norm']),
-              edgeFlowFromIds: resolver.pick([res2Id]),
-              edgeFlowToIds: resolver.pick(['lm_head']),
-              tensorShape: `[1, ${S}, ${H}]`,
-              minPreset: 1 as const,
-            },
-          ]
-        : []),
-      {
-        id: 'lm_head',
-        title: isEncoder ? (spec.tied_embeddings ? 'Masked LM Head (Tied)' : 'Masked LM Head') : spec.tied_embeddings ? 'LM Head (Tied to Embed)' : 'LM Head Unembedding',
-        subtitle: `Projects ${H} -> ${vocabLabel} vocabulary logits`,
-        formula: 'logits = h_final · W_lm_head^T',
-        role: 'weights',
-        targetNodeIds: resolver.pick(['lm_head']),
-        edgeFlowFromIds: resolver.pick(['final_norm', res2Id]),
-        edgeFlowToIds: resolver.pick(['lm_head']),
-        tensorShape: `[1, ${S}, ${vocabShape}]`,
-        minPreset: 1,
-      },
-      {
-        id: 'output_logits',
-        title: isEncoder ? 'Masked Token Probabilities' : 'Next-Token Probabilities',
-        subtitle: isEncoder ? `Softmax over masked positions [1, ${vocabLabel}]` : `Softmax over last-position logits [1, ${vocabLabel}]`,
-        formula: isEncoder ? 'P(x_mask | context) = Softmax(logits[mask])' : 'P(x_{t+1} | x_{<=t}) = Softmax(logits[-1])',
-        role: 'output',
-        targetNodeIds: resolver.pick(['lm_head']),
-        edgeFlowFromIds: resolver.pick(['lm_head']),
-        edgeFlowToIds: [],
-        tensorShape: `[1, ${vocabShape}]`,
-        topPredictions: buildTextPredictions(prompt, spec),
-        minPreset: 1,
-      }
-    )
+  const includeFinalNorm = (isEncoder && (ioDetected.encoderHeadType ?? 'pooler') !== 'masked_lm')
+    ? resolver.has('final_norm')
+    : resolver.has('final_norm') || !isEncoder
+  if (includeFinalNorm) {
+    stages.push(buildNormFlowStage(normDetected, 'final_norm', baseFlowCtx))
   }
+  stages.push(...buildIoOutputHeadStages(ioDetected, baseFlowCtx))
 
   return stages
 }
@@ -1893,111 +754,58 @@ export function buildFlowTimeline(
   }
 
   let visionStages: RawFlowStage[] = []
-  const projStages: RawFlowStage[] = []
+  let projStages: RawFlowStage[] = []
   let grid: VisionPatchGrid | null = null
 
   if (ir.hasVision && spec.vision) {
     grid = buildVisionPatches(spec, options.imagePreset)
-    visionStages = buildVisionStages({
-      spec,
-      vision: spec.vision,
-      grid,
-      Lv,
-      isStandalone: ir.modality === 'vision',
-      resolver,
-    })
+    const emptyLayerFlow = {
+      preset,
+      stagePrefix: '',
+      activeMask: 'bidirectional' as AttentionMaskKind,
+      hasRope: Boolean(spec.vision.positional?.includes('rope')),
+      isEncoder: ir.isEncoderDecoder,
+      kvBytes: null,
+      norm1Ids: [],
+      res1Ids: [],
+      incomingIds: [],
+      postAttnNormIds: [],
+      norm2Ids: [],
+      res2Ids: [],
+      postFfnNormIds: [],
+      attnNodeId: `vision_layer_${Lv}_attention`,
+      ffnNodeId: `vision_layer_${Lv}_ffn`,
+    }
+    visionStages =
+      runBlockFlowStagesForRole(
+        'vision',
+        { spec, layerIdx: Lv, role: 'vision' },
+        {
+          ...emptyLayerFlow,
+          spec,
+          layerIdx: Lv,
+          visionLayerIdx: Lv,
+          visionGrid: grid,
+          isStandalone: ir.modality === 'vision',
+          resolveIds: resolver.pick,
+        },
+      ) ?? []
 
     if (ir.hasProjector && spec.projector) {
-      const p = spec.projector
-      const pInfo = projectorDesc(p, grid)
-      const projAfter =
-        ir.isEncoderDecoder
-          ? resolver.pick(['enc_embed_tokens'])
-          : spec.fusion?.strategy === 'cross_attention'
-            ? resolver.pick([`layer_${L}_cross_attention`, `layer_${L}_attention`])
-            : resolver.pick(['mm_fusion'])
-
-      projStages.push({
-        id: 'projector_merger',
-        title: pInfo.title,
-        subtitle: pInfo.subtitle,
-        formula: pInfo.formula,
-        role: 'adapter',
-        targetNodeIds: resolver.pick(['vision_projector']),
-        edgeFlowFromIds: resolver.pick(['vision_post_norm', `vision_layer_${Lv}_res2`]),
-        edgeFlowToIds: projAfter,
-        tensorShape: `[1, ${grid.mergedTokens}, ${p.out_dim}]`,
-        minPreset: 1,
-      })
-
-      if (p.kind === 'qwen_spatial_merger' || p.kind === 'pixtral_patch_merger') {
-        projStages.push({
-          id: 'proj_spatial_merge',
-          title: `Spatial Merge (${p.spatial_merge_size}x${p.spatial_merge_size})`,
-          subtitle: `${grid.numPatches} patches -> ${grid.mergedTokens} tokens (${spec.vision.hidden_size} -> ${p.in_dim})`,
-          formula: `reshape([B, H/${p.spatial_merge_size}, W/${p.spatial_merge_size}, ${p.in_dim}])`,
-          role: 'adapter',
-          targetNodeIds: resolver.pick(['proj_spatial_merge', 'proj_norm'], ['vision_projector']),
-          edgeFlowFromIds: resolver.pick(['vision_post_norm', `vision_layer_${Lv}_res2`]),
-          edgeFlowToIds: resolver.pick(['proj_fc1', 'proj_linear'], ['vision_projector']),
-          tensorShape: `[1, ${grid.mergedTokens}, ${p.in_dim}]`,
-          minPreset: 2,
-        })
-      } else if (p.kind === 'pixel_unshuffle_mlp') {
-        projStages.push({
-          id: 'proj_pixel_unshuffle',
-          title: '2x2 Pixel-Unshuffle',
-          subtitle: `${grid.numPatches} -> ${grid.mergedTokens} tokens (${spec.vision.hidden_size} -> ${p.in_dim})`,
-          formula: 'PixelUnshuffle(Z_vis, r=0.5)',
-          role: 'adapter',
-          targetNodeIds: resolver.pick(['proj_pixel_unshuffle', 'proj_norm'], ['vision_projector']),
-          edgeFlowFromIds: resolver.pick(['vision_post_norm', `vision_layer_${Lv}_res2`]),
-          edgeFlowToIds: resolver.pick(['proj_fc1'], ['vision_projector']),
-          tensorShape: `[1, ${grid.mergedTokens}, ${p.in_dim}]`,
-          minPreset: 2,
-        })
-      } else if (p.kind === 'gemma3_avg_pool_proj') {
-        projStages.push({
-          id: 'proj_avg_pool',
-          title: `AvgPool2d (${p.spatial_merge_size}x${p.spatial_merge_size})`,
-          subtitle: `${grid.numPatches} -> ${grid.mergedTokens} visual tokens`,
-          formula: `AvgPool2d(Z_vis, k=${p.spatial_merge_size})`,
-          role: 'adapter',
-          targetNodeIds: resolver.pick(['proj_avg_pool', 'proj_norm'], ['vision_projector']),
-          edgeFlowFromIds: resolver.pick(['vision_post_norm', `vision_layer_${Lv}_res2`]),
-          edgeFlowToIds: resolver.pick(['proj_linear'], ['vision_projector']),
-          tensorShape: `[1, ${grid.mergedTokens}, ${p.in_dim}]`,
-          minPreset: 2,
-        })
-      }
-
-      if (p.kind === 'qwen_spatial_merger' || p.kind === 'pixel_unshuffle_mlp' || p.kind === 'mlp2x_gelu') {
-        projStages.push({
-          id: 'proj_mlp',
-          title: 'Projector 2-Layer MLP',
-          subtitle: `${p.in_dim} -> ${p.hidden_dim ?? p.out_dim} -> ${p.out_dim}`,
-          formula: 'W_2 · GELU(W_1 · Z_merged)',
-          role: 'adapter',
-          targetNodeIds: resolver.pick(['proj_fc1', 'proj_act', 'proj_fc2'], ['vision_projector']),
-          edgeFlowFromIds: resolver.pick(['proj_spatial_merge', 'proj_pixel_unshuffle'], ['vision_projector']),
-          edgeFlowToIds: projAfter,
-          tensorShape: `[1, ${grid.mergedTokens}, ${p.out_dim}]`,
-          minPreset: 2,
-        })
-      } else {
-        projStages.push({
-          id: 'proj_linear',
-          title: 'Projector Linear Alignment',
-          subtitle: `${p.in_dim} -> ${p.out_dim}`,
-          formula: 'W_mm · Z_merged',
-          role: 'adapter',
-          targetNodeIds: resolver.pick(['proj_linear'], ['vision_projector']),
-          edgeFlowFromIds: resolver.pick(['proj_avg_pool', 'proj_spatial_merge'], ['vision_projector']),
-          edgeFlowToIds: projAfter,
-          tensorShape: `[1, ${grid.mergedTokens}, ${p.out_dim}]`,
-          minPreset: 2,
-        })
-      }
+      projStages =
+        runBlockFlowStagesForRole(
+          'projector',
+          { spec, role: 'projector' },
+          {
+            ...emptyLayerFlow,
+            spec,
+            layerIdx: L,
+            visionLayerIdx: Lv,
+            visionGrid: grid,
+            isEncoder: ir.isEncoderDecoder,
+            resolveIds: resolver.pick,
+          },
+        ) ?? []
     }
   }
 
@@ -2108,54 +916,34 @@ export function buildFlowTimeline(
       afterEmbedTargets: textAfterEmbed,
     })
 
-    const fusionStages: RawFlowStage[] = []
-    if (isCrossAttn) {
-      const crossLayerIdx = spec.fusion.cross_attention_layers.includes(L)
-        ? L
-        : (spec.fusion.cross_attention_layers[0] ?? L)
-      const crossTargets = resolver.pick(
-        [`layer_${L}_cross_attention`, 'vision_projector'],
-        [`layer_${L}_attention`, 'vision_projector']
-      )
-      const crossLabelsRow = tokens.slice(0, 6).map(t => t.text)
-      const crossLabelsCol = Array.from({ length: crossLabelsRow.length }, (_, i) => `V${i}`)
-      const crossMatrix = buildAttentionMatrix({
-        size: Math.max(2, crossLabelsRow.length),
-        mask: 'cross_attention',
-        seed: fnv1a32(`${spec.name}:cross:${crossLayerIdx}:${prompt}`),
-        rowLabels: crossLabelsRow.length >= 2 ? crossLabelsRow : ['t0', 't1'],
-        colLabels: crossLabelsCol.length >= 2 ? crossLabelsCol : ['V0', 'V1'],
-      })
-
-      fusionStages.push({
-        id: 'cross_attention',
-        title: `Cross-Attention Bus (${spec.fusion.cross_attention_layers.length} layers)`,
-        subtitle: `Injects ${grid.mergedTokens} visual K,V tokens into decoder layers [${spec.fusion.cross_attention_layers.join(', ')}]`,
-        formula: 'X_txt + tanh(gate) · Softmax(Q_txt · K_vis^T / sqrt(d)) · V_vis',
-        role: 'adapter',
-        targetNodeIds: crossTargets,
-        edgeFlowFromIds: resolver.pick(['vision_projector', 'embed_tokens']),
-        edgeFlowToIds: resolver.pick([`layer_${L}_norm1`, `layer_${L}_attention`]),
-        tensorShape: `[1, ${tokens.length}, ${spec.hidden_size}] <- [1, ${grid.mergedTokens}, ${spec.hidden_size}]`,
-        attentionMatrix: crossMatrix,
-        minPreset: 1,
-      })
-    } else {
-      fusionStages.push({
-        id: 'mm_fusion',
-        title: 'Multimodal Token Fusion',
-        subtitle: `Combines ${grid.mergedTokens} visual + ${tokens.length} text tokens = ${grid.mergedTokens + tokens.length} sequence`,
-        formula: spec.fusion.image_token_bidirectional
-          ? 'H_0 = Scatter(Z_vis_prefix_bidir, E_txt)'
-          : 'H_0 = Scatter(Z_vis, E_txt[<image>])',
-        role: 'adapter',
-        targetNodeIds: resolver.pick(['mm_fusion']),
-        edgeFlowFromIds: resolver.pick(['vision_projector', 'embed_tokens']),
-        edgeFlowToIds: resolver.pick([`layer_${L}_norm1`]),
-        tensorShape: `[1, ${grid.mergedTokens + tokens.length}, ${spec.hidden_size}]`,
-        minPreset: 1,
-      })
-    }
+    const projDetected = projectorBlock.detect({ spec, role: 'projector' })
+    const fusionStages: RawFlowStage[] = projDetected
+      ? buildVlmFusionFlowStages(projDetected, {
+          spec,
+          layerIdx: L,
+          visionLayerIdx: Lv,
+          visionGrid: grid,
+          tokens: tokens.map(t => t.text),
+          prompt,
+          isCrossAttnFusion: isCrossAttn,
+          preset,
+          stagePrefix: '',
+          activeMask: isCrossAttn ? 'cross_attention' : 'bidirectional',
+          hasRope: Boolean(spec.rope_theta),
+          isEncoder: false,
+          kvBytes: null,
+          norm1Ids: resolver.pick([`layer_${L}_norm1`]),
+          res1Ids: resolver.pick([`layer_${L}_res1`]),
+          incomingIds: resolver.pick(['vision_projector', 'embed_tokens']),
+          postAttnNormIds: [],
+          norm2Ids: resolver.pick([`layer_${L}_norm2`]),
+          res2Ids: resolver.pick([`layer_${L}_res2`]),
+          postFfnNormIds: [],
+          attnNodeId: `layer_${L}_attention`,
+          ffnNodeId: `layer_${L}_ffn`,
+          resolveIds: resolver.pick,
+        })
+      : []
 
     const totalSeqLen = isCrossAttn ? Math.max(1, tokens.length) : grid.mergedTokens + tokens.length
     const prefixLen = Math.min(6, Math.max(2, Math.floor(Math.min(10, totalSeqLen) / 2)))

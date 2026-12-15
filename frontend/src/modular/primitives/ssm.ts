@@ -4,7 +4,27 @@
  *   - `prim.gated_deltanet` (Gated DeltaNet + short depthwise Conv1d)
  *   - `prim.rwkv` (RWKV Time-Mix / WKV recurrence)
  */
+import type { StageNarration } from '../../visualization/diagram/scene3dNarration'
+import { ssmBlock } from '../blocks/ssm'
 import type { ComponentPrimitive } from './types'
+
+function narrateViaSsmBlock(
+  stage: Parameters<NonNullable<ComponentPrimitive['narrate']>>[0],
+  base: StageNarration,
+  ctx: Parameters<NonNullable<ComponentPrimitive['narrate']>>[2],
+): StageNarration {
+  const detected = ssmBlock.detect({ spec: ctx.spec, layerIdx: ctx.layer })
+  if (!detected) return base
+  return (
+    ssmBlock.narrateStage?.(detected, stage, {
+      spec: ctx.spec,
+      tokens: ctx.tokens,
+      grid: null,
+      layer: ctx.layer,
+      visionLayer: ctx.visionLayer,
+    }) ?? base
+  )
+}
 
 export const MAMBA_PRIMITIVE: ComponentPrimitive = {
   id: 'prim.mamba',
@@ -20,6 +40,7 @@ export const MAMBA_PRIMITIVE: ComponentPrimitive = {
   atlasFlowIds() {
     return ['attention', 'qkv_proj', 'o_proj']
   },
+  narrate: (stage, base, ctx) => narrateViaSsmBlock(stage, base, ctx),
   enrichFlowStage(stage) {
     if (stage.id === 'attention' || stage.id === 'qkv_proj') {
       return {
@@ -44,6 +65,7 @@ export const GATED_DELTANET_PRIMITIVE: ComponentPrimitive = {
   atlasFlowIds() {
     return ['attention', 'qkv_proj', 'o_proj']
   },
+  narrate: (stage, base, ctx) => narrateViaSsmBlock(stage, base, ctx),
   enrichFlowStage(stage, ctx) {
     if ((stage.id === 'attention' || stage.id === 'qkv_proj') && ctx.spec.delta) {
       return {
@@ -66,6 +88,7 @@ export const RWKV_PRIMITIVE: ComponentPrimitive = {
   atlasFlowIds() {
     return ['attention', 'qkv_proj', 'o_proj']
   },
+  narrate: (stage, base, ctx) => narrateViaSsmBlock(stage, base, ctx),
   enrichFlowStage(stage) {
     if (stage.id === 'attention') {
       return {

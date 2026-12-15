@@ -17,7 +17,7 @@ import type { FlowPrediction, VisionPatchGrid } from '../../../engine/semantic/f
 import type { AtlasBlock, ColumnState } from './core'
 import type { LayerCfg } from './layerConfig'
 import type { FfnResult, LayerCtx, MixerResult } from './parts/context'
-import type { NormResult } from './parts/norm'
+import type { NormResult } from '../../../modular/blocks/norm/atlas3d'
 import { listRegisteredFlowAnimatorIds } from './animators'
 
 export interface ArchPlugin {

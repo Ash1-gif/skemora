@@ -4,7 +4,7 @@
  * Kept strictly separate from `blocks/types.ts` and `blocks/<name>/index.ts` so `three`
  * and `visualization/diagram/atlas/*` stay 100% inside the lazy 3D WebGL2 chunk.
  */
-import type { ConcreteTopologyNode } from '../../engine/domains/types'
+import type { ConcreteTopologyNode, DomainFamilyId } from '../../engine/domains/types'
 import type { ArchSpec } from '../../engine/spec'
 import type { AtlasBlock, AtlasBuilder, FlowPair } from '../../visualization/diagram/atlas/core'
 import type { LayerCfg } from '../../visualization/diagram/atlas/layerConfig'
@@ -12,6 +12,7 @@ import type { FfnResult, LayerCtx, MixerResult } from '../../visualization/diagr
 
 export interface ComposableBlock3DMotifContext {
   b: AtlasBuilder
+  domainFamily: DomainFamilyId
   subfamilyId: string
   node: ConcreteTopologyNode
   mainBlk: AtlasBlock

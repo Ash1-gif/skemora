@@ -7,6 +7,8 @@ import type {
   BlockStageNarration,
   BlockWalkthroughContext,
 } from '../types'
+import { detectAttention } from '../attention/detect'
+import { narrateAttentionStage } from '../attention/choreography'
 import { computeMlaKvSavings, type MlaDetectedSpec } from './detect'
 
 const fmt = (v: number | null | undefined) =>
@@ -196,7 +198,25 @@ export function narrateMlaStage(
         ],
         analogy: `MLA shrinks long-context KV cache memory by ~${(savings.standardMhaDimsPerLayer / Math.max(1, savings.cachedDimsPerLayer)).toFixed(0)}x while keeping full ${nh}-head expressivity.`,
       }
-    default:
-      return null
+    default: {
+      const fallbackDetected = detectAttention({ ...ctx, spec, layerIdx: ctx.layer }) ?? {
+        kind: 'MHA' as const,
+        numHeads: nh,
+        numKvHeads: nh,
+        headDim: m.qk_rope_head_dim + m.qk_nope_head_dim,
+        hiddenSize: H,
+        slidingWindow: null,
+        qkNorm: detected.qkNorm,
+        qkNormPerHead: true,
+        qkvFused: false,
+        attentionBias: false,
+        oProjBias: false,
+        attnLogitSoftcapping: null,
+        isCrossLayer: false,
+        isEncoder: spec.modality === 'encoder_only',
+        indexBudget: null,
+      }
+      return narrateAttentionStage(fallbackDetected, stage, ctx)
+    }
   }
 }

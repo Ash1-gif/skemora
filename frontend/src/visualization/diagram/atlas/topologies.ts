@@ -1,7 +1,6 @@
 import { ACT_COLOR, GAP_Y, fmtNum, sectionHeader, type AtlasBlock } from './core'
 import type { TopologyArgs, TopologyPlugin } from './plugins'
-import { buildNormPart } from './parts/norm'
-import { buildResidualAdd } from './parts/residual'
+import { buildNormPart3D, buildResidualAdd3D } from '../../../modular/blocks/norm/atlas3d'
 
 function ffnHeader(args: TopologyArgs, top: number): void {
   const { ctx, ffn } = args
@@ -20,7 +19,7 @@ export const sequentialTopology: TopologyPlugin = {
     const { ctx, residIn, mixOut, mixY, ffn } = args
     const { b, cfg, sk, stream, layer, fH, WT, lnC, T, H, tokenDim, chanDim, p } = ctx
     const mixH = mixOut.dy
-    const res1 = buildResidualAdd(ctx, {
+    const res1 = buildResidualAdd3D(ctx, {
       id: 'res1',
       stage: sk('residual_1'),
       name: 'Residual + attention',
@@ -30,7 +29,7 @@ export const sequentialTopology: TopologyPlugin = {
       top: mixY,
       arrowY: mixOut.y,
     })
-    const n2 = buildNormPart(ctx, 2, res1, mixY - mixH - GAP_Y)
+    const n2 = buildNormPart3D(ctx, 2, res1, mixY - mixH - GAP_Y)
     ffnHeader(args, n2.y)
     const { out: mlpOut } = ffn.build(ctx, n2.ln, n2.y)
     let branchOut = mlpOut
@@ -61,7 +60,7 @@ export const sequentialTopology: TopologyPlugin = {
     } else {
       b.flow(sk('post_ffn_norm'), 'map', [{ dst: mlpOut.id, a: mlpOut.id }])
     }
-    const res2 = buildResidualAdd(ctx, {
+    const res2 = buildResidualAdd3D(ctx, {
       id: 'res2',
       stage: sk('residual_2'),
       name: `Residual after ${stream === 'vision' ? 'vision ' : ''}layer ${layer}`,
@@ -92,7 +91,7 @@ export const parallelTopology: TopologyPlugin = {
     b.flow(sk('ffn_or_moe'), 'focus', [], [norm1.ln.id])
     // The attention output waits beside the stream until the MLP output joins it.
     b.arrow(`${p}a_ao_wait`, [lnR + 0.2, mixY - fH / 2], [-WT / 2 - 0.4, mixY - fH / 2], ACT_COLOR, [sk('residual_2')])
-    const res2: AtlasBlock = buildResidualAdd(ctx, {
+    const res2: AtlasBlock = buildResidualAdd3D(ctx, {
       id: 'res2',
       stage: sk('residual_2'),
       name: `Residual after ${stream === 'vision' ? 'vision ' : ''}layer ${layer}`,

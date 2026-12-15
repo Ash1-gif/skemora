@@ -1,13 +1,13 @@
-import { ACT_COLOR, GAP_X, GAP_Y, WEIGHT_COLOR, fmtNum, type AtlasBlock, type FlowPair } from '../core'
-import type { FfnResult, LayerCtx } from './context'
+import { registerBlock3D } from '../atlas3dRegistry'
+import type { BlockPlugin3D } from '../atlas3dTypes'
+import { ACT_COLOR, GAP_X, GAP_Y, WEIGHT_COLOR, fmtNum, type AtlasBlock, type FlowPair } from '../../../visualization/diagram/atlas/core'
+import type { FfnResult, LayerCtx } from '../../../visualization/diagram/atlas/parts/context'
 
 /** Dense MLP: gated (W_gate, W_up, act(gate) * up, W_down) or classic (W_fc1, act, W_fc2). */
-export function buildDenseFfn(ctx: LayerCtx, ln2: AtlasBlock, top: number): FfnResult {
+export function buildDenseFfn3D(ctx: LayerCtx, ln2: AtlasBlock, top: number): FfnResult {
   const { b, WT, T, H, sk, stream, p, fH, fI, lnL, lnC, tokenDim, chanDim, layer, cfg } = ctx
   const y2 = top
   const mlpR = ctx.lnL - GAP_X
-  let mlpOut: AtlasBlock
-  let downTop: number
   const gate = b.mk({
     id: `${p}w_up`,
     name: cfg.gated ? 'W_gate' : 'W_fc1',
@@ -103,7 +103,7 @@ export function buildDenseFfn(ctx: LayerCtx, ln2: AtlasBlock, top: number): FfnR
     stream,
     layer,
   })
-  downTop = yAct - WT - GAP_Y
+  const downTop = yAct - WT - GAP_Y
   const down = b.mk({
     id: `${p}w_down`,
     name: cfg.gated ? 'W_down' : 'W_fc2',
@@ -120,10 +120,10 @@ export function buildDenseFfn(ctx: LayerCtx, ln2: AtlasBlock, top: number): FfnR
     stream,
     layer,
   })
-  mlpOut = b.mk({
+  const mlpOut = b.mk({
     id: `${p}mlp_out`,
     name: 'MLP output',
-    desc: 'What the MLP adds to each token. MLPs are where most of the model\u2019s stored knowledge lives.',
+    desc: 'What the MLP adds to each token. MLPs are where most of the model’s stored knowledge lives.',
     role: 'act',
     xc: lnC,
     w: WT,
@@ -150,3 +150,17 @@ export function buildDenseFfn(ctx: LayerCtx, ln2: AtlasBlock, top: number): FfnR
   b.arrow(`${p}a_down_out`, [mlpR + 0.2, downTop - fH / 2], [lnL - 0.4, downTop - fH / 2], WEIGHT_COLOR, [sk(cfg.gated ? 'ffn_down' : 'ffn_fc2')])
   return { out: mlpOut }
 }
+
+export const mlp3dPlugin: BlockPlugin3D = {
+  blockId: 'block.mlp',
+  ownedFlowIds: ['ffn_or_moe', 'ffn_gate_up', 'ffn_activation', 'ffn_down', 'ffn_fc1', 'ffn_fc2'],
+  matchesFfn: cfg => !cfg.moe,
+  labelFfn: cfg => (cfg.gated ? `${cfg.actName} gated MLP` : `${cfg.actName} MLP`),
+  describeFfn: cfg => ({
+    title: cfg.gated ? `Gated MLP (${cfg.actName})` : `MLP (${cfg.actName})`,
+    subtitle: `${fmtNum(cfg.H)} -> ${fmtNum(cfg.I)} -> ${fmtNum(cfg.H)}, applied to every token independently`,
+  }),
+  buildFfn3D: buildDenseFfn3D,
+}
+
+registerBlock3D(mlp3dPlugin)

@@ -26,6 +26,7 @@ export type BlockPluginRole =
   | 'codec'
   | 'mixer'
   | 'norm'
+  | 'io'
   | 'vision'
   | 'projector'
   | 'audio'
@@ -49,13 +50,15 @@ export interface BlockFlowStageInput {
   layerRange?: [number, number]
   role?: string
   moeRouting?: FlowMoeRouting
+  attentionMatrix?: { mask?: string }
   richMeta?: RichFlowStepMeta
 }
 
 export interface BlockDetectContext {
   spec: ArchSpec
   layerIdx?: number
-  role?: 'decoder' | 'encoder' | 'vision'
+  role?: 'decoder' | 'encoder' | 'vision' | 'projector' | 'text'
+  isEncoder?: boolean
 }
 
 export interface BlockTensorHelpers {
@@ -87,10 +90,18 @@ export interface Block2DContext {
   /** Node id prefix, e.g. `layer_3` or `enc_layer_0`. */
   idPrefix: string
   hiddenSize: number
+  intermediateSize?: number
+  vocabSize?: number | null
   numHeads?: number
   numKvHeads?: number
   headDim?: number
+  activationLabel?: string
+  normLabelBase?: string
   isCausal: boolean
+  isEncoder?: boolean
+  isSeq2SeqEnc?: boolean
+  isSeq2SeqDec?: boolean
+  isStandalone?: boolean
   modeHint?: string
   helpers: BlockTensorHelpers
 }
@@ -98,17 +109,32 @@ export interface Block2DContext {
 export interface BlockFlowContext {
   spec: ArchSpec
   layerIdx: number
+  visionLayerIdx?: number
+  visionGrid?: VisionPatchGrid
+  isStandalone?: boolean
+  isCrossAttnFusion?: boolean
+  mergedTokens?: number
   preset: DetailPreset
   stagePrefix: string
   activeMask: AttentionMaskKind
   hasRope: boolean
   isEncoder: boolean
+  isSeq2SeqEnc?: boolean
+  isVlmPrefixBidir?: boolean
+  prefixLen?: number
   kvBytes: number | null
   seqLen?: number
   tokens?: string[]
+  flowTokens?: Array<{ text: string; tokenId: number }>
+  prompt?: string
+  qHeads?: number
+  kvHeads?: number
+  headDim?: number
+  intermediateSize?: number
   attentionMatrix?: FlowAttentionMatrix
   moeRouting?: FlowMoeRouting
   resolveIds: (candidates: string[], fallback?: string[]) => string[]
+  hasResolvedId?: (id: string) => boolean
   norm1Ids: string[]
   res1Ids: string[]
   incomingIds: string[]
@@ -123,16 +149,30 @@ export interface BlockFlowContext {
 export interface BlockWalkthroughContext {
   spec: ArchSpec
   layerIdx: number
+  visionLayerIdx?: number
   isEncoder: boolean
   activeMask: MaskMode
+  visionMaskMode?: MaskMode
   hasRope: boolean
   attnFlops: number | null
   kvBytes: number | null
   attnNodeId?: string
   ffnNodeId?: string
+  visionPatchNodeId?: string
+  visionAttnNodeId?: string
+  visionFfnNodeId?: string
+  projectorNodeId?: string
   attnTensors: WalkthroughTensorEvidence[]
   ffnTensors: WalkthroughTensorEvidence[]
+  visionPatchTensors?: WalkthroughTensorEvidence[]
+  visionAttnTensors?: WalkthroughTensorEvidence[]
+  visionFfnTensors?: WalkthroughTensorEvidence[]
+  projectorTensors?: WalkthroughTensorEvidence[]
   previewMatrix?: WalkthroughStep['previewMatrix']
+  visionPatchPreviewMatrix?: WalkthroughStep['previewMatrix']
+  visionAttnPreviewMatrix?: WalkthroughStep['previewMatrix']
+  visionFfnPreviewMatrix?: WalkthroughStep['previewMatrix']
+  projectorPreviewMatrix?: WalkthroughStep['previewMatrix']
   moeRouting?: FlowMoeRouting
 }
 

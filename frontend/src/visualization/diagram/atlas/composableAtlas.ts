@@ -3,11 +3,17 @@ import type { ArchSpec } from '../../../engine/spec'
 import type { ConcreteTopologyNode } from '../../../engine/domains/types'
 import { expandComposableNodeSteps } from '../../../modular/primitives/composableExpander'
 import '../../../modular/blocks/vae/atlas3d'
-import { getBlock3D } from '../../../modular/blocks/atlas3dRegistry'
+import '../../../modular/blocks/moe/atlas3d'
+import '../../../modular/blocks/ssm/atlas3d'
+import '../../../modular/blocks/projector/atlas3d'
+import '../../../modular/blocks/dit/atlas3d'
+import '../../../modular/blocks/unet/atlas3d'
+import '../../../modular/blocks/audio/atlas3d'
+import '../../../modular/blocks/specialized/atlas3d'
+import { listBlocks3D } from '../../../modular/blocks/atlas3dRegistry'
 import type { FlowStage } from '../../../engine/semantic/flowSimulation'
 import {
   accentColorForDomain,
-  appendDomainFamilyMotifs,
   domainAwareNodeGeometry,
 } from './domainFamilies'
 import {
@@ -151,35 +157,28 @@ export function buildComposableAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasL
       })
       blkIds.push(opBlk.id)
 
-      // Append Domain-Family 3D architectural motifs or Vertical Block3D motifs (e.g., VAE pyramid)
-      const vaeBlock3D = getBlock3D('block.vae')
-      const motifs =
-        vaeBlock3D?.matchesComposableNode?.(node, spec) && vaeBlock3D.buildComposableMotif3D
-          ? vaeBlock3D.buildComposableMotif3D({
-              b,
-              subfamilyId: ir.subfamilyId,
-              node,
-              mainBlk,
-              opBlk,
-              stageId,
-              xc,
-              y,
-              nodeIndex: nodeIdx,
-              totalNodes: ir.nodes.length,
-            })
-          : appendDomainFamilyMotifs({
-              b,
-              family: ir.domainFamily,
-              subfamilyId: ir.subfamilyId,
-              node,
-              mainBlk,
-              opBlk,
-              stageId,
-              xc,
-              y,
-              nodeIndex: nodeIdx,
-              totalNodes: ir.nodes.length,
-            })
+      // Append Vertical Block3D domain motifs via unified BlockPlugin3D registry dispatch
+      let motifs = { extraBlockIds: [] as string[], extraFocusIds: [] as string[], extraPairs: [] as FlowPair[] }
+      for (const plugin of listBlocks3D()) {
+        if (!plugin.matchesComposableNode?.(node, spec) || !plugin.buildComposableMotif3D) continue
+        const res = plugin.buildComposableMotif3D({
+          b,
+          domainFamily: ir.domainFamily,
+          subfamilyId: ir.subfamilyId,
+          node,
+          mainBlk,
+          opBlk,
+          stageId,
+          xc,
+          y,
+          nodeIndex: nodeIdx,
+          totalNodes: ir.nodes.length,
+        })
+        if (res.extraBlockIds.length > 0) {
+          motifs = res
+          break
+        }
+      }
       blkIds.push(...motifs.extraBlockIds)
 
       // Stack ghost layer blocks along Z when node repeats (Down stages, DiT blocks, Denoising loop, GNN hops)

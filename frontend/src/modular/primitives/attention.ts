@@ -5,6 +5,7 @@
  */
 import type { FlowStage } from '../../engine/semantic/flowSimulation'
 import type { StageNarration } from '../../visualization/diagram/scene3dNarration'
+import { attentionBlock } from '../blocks/attention'
 import { mlaBlock } from '../blocks/mla'
 import type { ComponentPrimitive } from './types'
 
@@ -57,41 +58,17 @@ export const ATTENTION_PRIMITIVE: ComponentPrimitive = {
   },
   narrate(stage, base, ctx): StageNarration {
     if (!ATTN_STAGE_IDS.has(stage.id)) return base
-    const a = ctx.spec.attention
-    if (!a) return base
-    const ratio = a.num_kv_heads > 0 ? Math.max(1, Math.round(a.num_heads / a.num_kv_heads)) : 1
-    const kvSaving = ratio > 1 ? Math.round((1 - 1 / ratio) * 100) : 0
-    if (stage.id === 'qkv_proj' && ratio > 1) {
-      const provenance = ctx.evidence.algebra.kvHeadsProvenance === 'config_json' ? 'config.json' : 'SafeTensors'
-      return {
-        ...base,
-        analogy:
-          base.analogy ??
-          `${ratio}:1 GQA (${a.num_heads}Q / ${a.num_kv_heads}KV from ${provenance}) cuts KV cache footprint by ${kvSaving}%.`,
-      }
-    }
-    if (stage.id === 'attn_scores_softmax' && a.attn_logit_softcapping) {
-      return {
-        ...base,
-        analogy:
-          base.analogy ??
-          `Soft-caps pre-softmax attention logits with ${a.attn_logit_softcapping} * tanh(scores / ${a.attn_logit_softcapping}) to prevent logit spikes.`,
-        legend: [
-          ...base.legend,
-          { role: 'act', text: `attn_logit_softcapping=${a.attn_logit_softcapping} (bounded logits)` },
-        ],
-      }
-    }
-    if (stage.id === 'rope' && ctx.spec.rope_theta) {
-      return {
-        ...base,
-        legend: [
-          ...base.legend,
-          { role: 'act', text: `RoPE theta=${ctx.spec.rope_theta.toLocaleString()} · ctx=${ctx.spec.context_length.toLocaleString()}` },
-        ],
-      }
-    }
-    return base
+    const detected = attentionBlock.detect({ spec: ctx.spec, layerIdx: ctx.layer })
+    if (!detected) return base
+    return (
+      attentionBlock.narrateStage?.(detected, stage, {
+        spec: ctx.spec,
+        tokens: ctx.tokens,
+        grid: null,
+        layer: ctx.layer,
+        visionLayer: ctx.visionLayer,
+      }) ?? base
+    )
   },
 }
 

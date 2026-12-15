@@ -1,6 +1,7 @@
 import { registerBlock3D } from '../atlas3dRegistry'
 import type { BlockPlugin3D } from '../atlas3dTypes'
 import { ACT_COLOR, AGG_COLOR, GAP_Y, WEIGHT_COLOR, featLen, fmtNum, type AtlasBlock } from '../../../visualization/diagram/atlas/core'
+import { appendComposableSatellite3D } from '../../../visualization/diagram/atlas/domainFamilies'
 import type { FfnResult, LayerCtx } from '../../../visualization/diagram/atlas/parts/context'
 
 /**
@@ -194,6 +195,24 @@ export const moe3dPlugin: BlockPlugin3D = {
     subtitle: `router picks experts per token; expert width ${fmtNum(cfg.moe!.I)}`,
   }),
   buildFfn3D: buildMoeFfn3D,
+  matchesComposableNode: (node, spec) =>
+    spec.subfamilyGraph?.domainFamily === 'text' && node.opKind === 'moe',
+  buildComposableMotif3D: ctx =>
+    appendComposableSatellite3D(ctx, [
+      {
+        suffix: 'router',
+        label: 'Top-K Router',
+        desc: 'Sparse expert gating distribution',
+        role: 'adapter',
+        dxOff: -ctx.mainBlk.dx * 0.74,
+        dyOff: 0,
+        dzOff: -1.2,
+        w: 7.6,
+        h: 4.0,
+        d: 1.2,
+        cells: [8, 16, 1],
+      },
+    ]),
 }
 
 registerBlock3D(moe3dPlugin)

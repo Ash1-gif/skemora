@@ -5,6 +5,8 @@
  */
 import type { FlowStage } from '../../engine/semantic/flowSimulation'
 import type { StageNarration } from '../../visualization/diagram/scene3dNarration'
+import { projectorBlock } from '../blocks/projector'
+import { visionTowerBlock } from '../blocks/vision-tower'
 import type { ComponentPrimitive } from './types'
 
 const VISION_STAGE_IDS = new Set([
@@ -106,24 +108,17 @@ export const VISION_TOWER_PRIMITIVE: ComponentPrimitive = {
   },
   narrate(stage, base, ctx): StageNarration {
     if (!VISION_STAGE_IDS.has(stage.id) || !ctx.spec.vision) return base
-    const v = ctx.spec.vision
-    if (stage.id === 'patch_embed' && v.patch_size) {
-      return {
-        ...base,
-        analogy:
-          base.analogy ??
-          `Divides input pixels into ${v.patch_size}px patches and projects them into ${v.hidden_size}-dim vision tokens across ${v.num_layers} layers.`,
-      }
-    }
-    if (stage.id === 'vision_attention' && v.attention.attention_mode === 'windowed_plus_full') {
-      return {
-        ...base,
-        analogy:
-          base.analogy ??
-          `Alternates local ${v.attention.window_size ?? 112}px window attention with ${v.num_global_layers || 'selected'} global full-image blocks to cut quadratic cost.`,
-      }
-    }
-    return base
+    const detected = visionTowerBlock.detect({ spec: ctx.spec, layerIdx: ctx.visionLayer, role: 'vision' })
+    if (!detected) return base
+    return (
+      visionTowerBlock.narrateStage?.(detected, stage, {
+        spec: ctx.spec,
+        tokens: ctx.tokens,
+        grid: null,
+        layer: ctx.layer,
+        visionLayer: ctx.visionLayer,
+      }) ?? base
+    )
   },
 }
 
@@ -170,23 +165,16 @@ export const PROJECTOR_PRIMITIVE: ComponentPrimitive = {
   },
   narrate(stage, base, ctx): StageNarration {
     if (!PROJECTOR_STAGE_IDS.has(stage.id) || !ctx.spec.projector) return base
-    const p = ctx.spec.projector
-    if (stage.id === 'projector_merger') {
-      return {
-        ...base,
-        analogy:
-          base.analogy ??
-          `Bridges vision space (${p.in_dim}-dim) into language space (${p.out_dim}-dim) via ${p.kind}${p.spatial_merge_size > 1 ? ` with ${p.spatial_merge_size}x${p.spatial_merge_size} patch merging` : ''}.`,
-      }
-    }
-    if (stage.id === 'mm_fusion' && ctx.spec.fusion?.mrope_section?.length) {
-      return {
-        ...base,
-        analogy:
-          base.analogy ??
-          `M-RoPE partitions rotary frequencies across temporal/height/width axes [${ctx.spec.fusion.mrope_section.join(', ')}] so interleaved image and text tokens align natively.`,
-      }
-    }
-    return base
+    const detected = projectorBlock.detect({ spec: ctx.spec })
+    if (!detected) return base
+    return (
+      projectorBlock.narrateStage?.(detected, stage, {
+        spec: ctx.spec,
+        tokens: ctx.tokens,
+        grid: null,
+        layer: ctx.layer,
+        visionLayer: ctx.visionLayer,
+      }) ?? base
+    )
   },
 }

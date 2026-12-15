@@ -2,7 +2,7 @@ import { registerBlock3D } from '../atlas3dRegistry'
 import type { BlockPlugin3D } from '../atlas3dTypes'
 import { WEIGHT_COLOR, fmtNum, type AtlasBlock } from '../../../visualization/diagram/atlas/core'
 import type { LayerCtx, MixerResult } from '../../../visualization/diagram/atlas/parts/context'
-import { buildSoftmaxAttention } from '../../../visualization/diagram/atlas/parts/attention'
+import { buildSoftmaxAttention3D } from '../attention/atlas3d'
 
 /**
  * 3D Atlas builder for Multi-Head Latent Attention (`block.mla`).
@@ -10,7 +10,7 @@ import { buildSoftmaxAttention } from '../../../visualization/diagram/atlas/part
  * callout + `mla_latent_proj` / `mla_up_proj` / `rope` 3D flow bindings.
  */
 export function buildMlaAttention3D(ctx: LayerCtx, ln1: AtlasBlock, top: number): MixerResult {
-  const res = buildSoftmaxAttention(ctx, ln1, top)
+  const res = buildSoftmaxAttention3D(ctx, ln1, top)
   const { b, WT, sk, p, fH, wR, cfg } = ctx
   const h0q = b.blockById.get(`${p}h0_q`)
   const h0k = b.blockById.get(`${p}h0_k`)

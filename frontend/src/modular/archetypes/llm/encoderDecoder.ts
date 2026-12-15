@@ -8,13 +8,14 @@ import {
   buildPrimitiveEnrichedSteps,
   buildPrimitiveEnrichedTimeline,
   buildPrimitiveEnrichedTree,
-  computeNativeLayout,
+  computeArchetypeSolverLayout,
   narratePrimitiveEnrichedStage,
 } from './shared'
 
 export const ENCODER_DECODER_ARCHETYPE: ArchetypeEngine = {
   id: 'encoder_decoder',
   displayName: 'Encoder-Decoder Seq2Seq Transformer (T5 / BART / Whisper)',
+  solverId: 'dual_column',
   matches(detection) {
     return detection.archetypeId === 'encoder_decoder'
   },
@@ -38,7 +39,7 @@ export const ENCODER_DECODER_ARCHETYPE: ArchetypeEngine = {
     }
   },
   buildSemanticTree: buildPrimitiveEnrichedTree,
-  computeLayout: computeNativeLayout,
+  computeLayout: (tree, ctx, state) => computeArchetypeSolverLayout('dual_column', tree, ctx, state),
   buildAtlas: buildNativeAtlas,
   buildFlowTimeline: buildPrimitiveEnrichedTimeline,
   getWalkthroughSteps: buildPrimitiveEnrichedSteps,

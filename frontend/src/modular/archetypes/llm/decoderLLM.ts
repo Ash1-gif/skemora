@@ -9,13 +9,14 @@ import {
   buildPrimitiveEnrichedSteps,
   buildPrimitiveEnrichedTimeline,
   buildPrimitiveEnrichedTree,
-  computeNativeLayout,
+  computeArchetypeSolverLayout,
   narratePrimitiveEnrichedStage,
 } from './shared'
 
 export const DECODER_LLM_ARCHETYPE: ArchetypeEngine = {
   id: 'decoder_llm',
   displayName: 'Causal Decoder Transformer (Dense / MoE / MLA)',
+  solverId: 'spine',
   matches(detection) {
     return detection.archetypeId === 'decoder_llm'
   },
@@ -25,7 +26,7 @@ export const DECODER_LLM_ARCHETYPE: ArchetypeEngine = {
     return fusedSpec
   },
   buildSemanticTree: buildPrimitiveEnrichedTree,
-  computeLayout: computeNativeLayout,
+  computeLayout: (tree, ctx, state) => computeArchetypeSolverLayout('spine', tree, ctx, state),
   buildAtlas: buildNativeAtlas,
   buildFlowTimeline: buildPrimitiveEnrichedTimeline,
   getWalkthroughSteps: buildPrimitiveEnrichedSteps,

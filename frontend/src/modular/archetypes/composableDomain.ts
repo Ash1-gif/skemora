@@ -10,18 +10,19 @@ import {
   buildPrimitiveEnrichedSteps,
   buildPrimitiveEnrichedTimeline,
   buildPrimitiveEnrichedTree,
-  computeNativeLayout,
+  computeArchetypeSolverLayout,
   narratePrimitiveEnrichedStage,
 } from './llm/shared'
 
 export const COMPOSABLE_DOMAIN_ARCHETYPE: ArchetypeEngine = {
   id: 'composable_domain',
   displayName: 'Composable Multi-Column Domain Architecture Engine (18 Domains)',
+  solverId: 'multi_branch',
   matches(detection) {
     return detection.archetypeId === 'composable_domain' || detection.archetypeId === 'structural'
   },
   buildSemanticTree: buildPrimitiveEnrichedTree,
-  computeLayout: computeNativeLayout,
+  computeLayout: (tree, ctx, state) => computeArchetypeSolverLayout('multi_branch', tree, ctx, state),
   buildAtlas: buildNativeAtlas,
   buildFlowTimeline: buildPrimitiveEnrichedTimeline,
   getWalkthroughSteps: buildPrimitiveEnrichedSteps,

@@ -12,6 +12,7 @@ import type { AtlasLayout, AtlasOptions } from '../../visualization/diagram/atla
 import type { StageNarration } from '../../visualization/diagram/scene3dNarration'
 import type { DetectionResult, ModelEvidence } from '../evidence/types'
 import type { ComponentPrimitive } from '../primitives/types'
+import type { SolverId } from '../solvers/types'
 
 export interface ArchetypeContext {
   evidence: ModelEvidence
@@ -22,8 +23,9 @@ export interface ArchetypeContext {
 }
 
 export interface ArchetypeEngine {
-  id: string
-  displayName: string
+  readonly id: string
+  readonly displayName: string
+  readonly solverId: SolverId
   matches: (detection: DetectionResult, evidence: ModelEvidence) => boolean
   refineSpec?: (ctx: ArchetypeContext) => ArchSpec
   buildSemanticTree: (ctx: ArchetypeContext, selectedLayer: number, selectedVisionLayer?: number) => SemanticNode

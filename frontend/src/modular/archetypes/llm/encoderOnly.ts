@@ -8,13 +8,14 @@ import {
   buildPrimitiveEnrichedSteps,
   buildPrimitiveEnrichedTimeline,
   buildPrimitiveEnrichedTree,
-  computeNativeLayout,
+  computeArchetypeSolverLayout,
   narratePrimitiveEnrichedStage,
 } from './shared'
 
 export const ENCODER_ONLY_ARCHETYPE: ArchetypeEngine = {
   id: 'encoder_only',
   displayName: 'Bidirectional Encoder Transformer (BERT / ModernBERT)',
+  solverId: 'spine',
   matches(detection) {
     return detection.archetypeId === 'encoder_only'
   },
@@ -27,7 +28,7 @@ export const ENCODER_ONLY_ARCHETYPE: ArchetypeEngine = {
     }
   },
   buildSemanticTree: buildPrimitiveEnrichedTree,
-  computeLayout: computeNativeLayout,
+  computeLayout: (tree, ctx, state) => computeArchetypeSolverLayout('spine', tree, ctx, state),
   buildAtlas: buildNativeAtlas,
   buildFlowTimeline: buildPrimitiveEnrichedTimeline,
   getWalkthroughSteps: buildPrimitiveEnrichedSteps,

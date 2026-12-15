@@ -9,13 +9,14 @@ import {
   buildPrimitiveEnrichedSteps,
   buildPrimitiveEnrichedTimeline,
   buildPrimitiveEnrichedTree,
-  computeNativeLayout,
+  computeArchetypeSolverLayout,
   narratePrimitiveEnrichedStage,
 } from './shared'
 
 export const HYBRID_SSM_ARCHETYPE: ArchetypeEngine = {
   id: 'hybrid_ssm',
   displayName: 'Hybrid Sequence Mixer (Mamba / DeltaNet / RWKV + Attention)',
+  solverId: 'cycle',
   matches(detection, evidence) {
     return (
       detection.archetypeId === 'hybrid_ssm' ||
@@ -47,7 +48,7 @@ export const HYBRID_SSM_ARCHETYPE: ArchetypeEngine = {
     }
   },
   buildSemanticTree: buildPrimitiveEnrichedTree,
-  computeLayout: computeNativeLayout,
+  computeLayout: (tree, ctx, state) => computeArchetypeSolverLayout('cycle', tree, ctx, state),
   buildAtlas: buildNativeAtlas,
   buildFlowTimeline: buildPrimitiveEnrichedTimeline,
   getWalkthroughSteps: buildPrimitiveEnrichedSteps,

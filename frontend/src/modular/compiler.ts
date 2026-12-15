@@ -9,7 +9,6 @@
  *   - 2D Walkthrough Cards (`TourStepVisual`) AND 3D Atlas (`Scene3DCanvas`)
  */
 import { buildFlowTimeline, type FlowTimelineOptions } from '../engine/semantic/flowSimulation'
-import { computeDiagramLayout } from '../engine/semantic/layout'
 import { renderSemanticDiagram } from '../engine/semantic/render'
 import { buildSemanticTree } from '../engine/semantic/tree'
 import type { DetailPreset, DiagramLayout, SemanticNode, WorkspaceState } from '../engine/semantic/types'
@@ -28,6 +27,7 @@ import { detectArchitectureFromEvidence } from './evidence/classifier'
 import type { CompiledModelScene, ExportRenderMode, ModelEvidence } from './evidence/types'
 import { resolveMatchingPrimitives } from './primitives/registry'
 import { computeVaeDownsampleFactor } from './primitives/generative'
+import { solveDiagramLayout } from './solvers'
 
 function resolveEffectiveRawConfig(evidence: ModelEvidence): Record<string, any> | null {
   if (evidence.rawConfig) return evidence.rawConfig
@@ -251,7 +251,15 @@ export function compileModelScene(evidence: ModelEvidence): CompiledModelScene {
 
   const computeLayout = (state: WorkspaceState): DiagramLayout => {
     const tree = buildSemanticTreeForLayer(state.selectedLayer, state.selectedVisionLayer ?? 0)
-    return archetype ? archetype.computeLayout(tree, ctx, state) : computeDiagramLayout(tree, archSpec, state)
+    return archetype
+      ? archetype.computeLayout(tree, ctx, state)
+      : solveDiagramLayout({
+          root: tree,
+          spec: archSpec,
+          state,
+          schedule: evidence.schedule,
+          archetypeId: detection.archetypeId,
+        })
   }
 
   const renderSvg = (state: WorkspaceState, interactive = false): string => {

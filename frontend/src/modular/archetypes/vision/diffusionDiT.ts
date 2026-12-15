@@ -9,18 +9,19 @@ import {
   buildPrimitiveEnrichedSteps,
   buildPrimitiveEnrichedTimeline,
   buildPrimitiveEnrichedTree,
-  computeNativeLayout,
+  computeArchetypeSolverLayout,
   narratePrimitiveEnrichedStage,
 } from '../llm/shared'
 
 export const DIFFUSION_DIT_ARCHETYPE: ArchetypeEngine = {
   id: 'diffusion_dit',
   displayName: 'Diffusion / Rectified-Flow Transformer (MMDiT / DiT + VAE + Text Cond)',
+  solverId: 'multi_branch',
   matches(detection) {
     return detection.archetypeId === 'diffusion_dit'
   },
   buildSemanticTree: buildPrimitiveEnrichedTree,
-  computeLayout: computeNativeLayout,
+  computeLayout: (tree, ctx, state) => computeArchetypeSolverLayout('multi_branch', tree, ctx, state),
   buildAtlas: buildNativeAtlas,
   buildFlowTimeline: buildPrimitiveEnrichedTimeline,
   getWalkthroughSteps: buildPrimitiveEnrichedSteps,

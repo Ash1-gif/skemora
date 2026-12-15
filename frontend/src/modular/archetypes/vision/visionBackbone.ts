@@ -9,13 +9,14 @@ import {
   buildPrimitiveEnrichedSteps,
   buildPrimitiveEnrichedTimeline,
   buildPrimitiveEnrichedTree,
-  computeNativeLayout,
+  computeArchetypeSolverLayout,
   narratePrimitiveEnrichedStage,
 } from '../llm/shared'
 
 export const VISION_BACKBONE_ARCHETYPE: ArchetypeEngine = {
   id: 'vision_backbone',
   displayName: 'Vision Transformer Backbone (ViT / SigLIP / DINOv2 / Swin)',
+  solverId: 'spine',
   matches(detection) {
     return detection.archetypeId === 'vision_backbone'
   },
@@ -30,7 +31,7 @@ export const VISION_BACKBONE_ARCHETYPE: ArchetypeEngine = {
     return fusedSpec
   },
   buildSemanticTree: buildPrimitiveEnrichedTree,
-  computeLayout: computeNativeLayout,
+  computeLayout: (tree, ctx, state) => computeArchetypeSolverLayout('spine', tree, ctx, state),
   buildAtlas: buildNativeAtlas,
   buildFlowTimeline: buildPrimitiveEnrichedTimeline,
   getWalkthroughSteps: buildPrimitiveEnrichedSteps,

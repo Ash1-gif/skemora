@@ -14,7 +14,7 @@ import {
   buildNativeAtlas,
   buildPrimitiveEnrichedSteps,
   buildPrimitiveEnrichedTimeline,
-  computeNativeLayout,
+  computeArchetypeSolverLayout,
   narratePrimitiveEnrichedStage,
 } from '../llm/shared'
 import { VISION_BACKBONE_ARCHETYPE } from '../vision/visionBackbone'
@@ -22,6 +22,7 @@ import { VISION_BACKBONE_ARCHETYPE } from '../vision/visionBackbone'
 export const VLM_DUAL_TOWER_ARCHETYPE: ArchetypeEngine = {
   id: 'vlm_dual_tower',
   displayName: 'Dual-Tower Vision-Language Model (Vision + Projector + LLM)',
+  solverId: 'dual_column',
   matches(detection) {
     return detection.archetypeId === 'vlm_dual_tower'
   },
@@ -42,7 +43,7 @@ export const VLM_DUAL_TOWER_ARCHETYPE: ArchetypeEngine = {
     // Shared Vision + Decoder primitive enrichment pass over the dual-tower semantic tree
     return VISION_BACKBONE_ARCHETYPE.buildSemanticTree(ctx, selectedLayer, selectedVisionLayer)
   },
-  computeLayout: computeNativeLayout,
+  computeLayout: (tree, ctx, state) => computeArchetypeSolverLayout('dual_column', tree, ctx, state),
   buildAtlas: buildNativeAtlas,
   buildFlowTimeline: buildPrimitiveEnrichedTimeline,
   getWalkthroughSteps: buildPrimitiveEnrichedSteps,

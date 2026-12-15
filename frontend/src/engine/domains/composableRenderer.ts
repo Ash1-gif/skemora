@@ -12,7 +12,7 @@ import type {
 import type { ConcreteTopologyNode, PreviewMatrixKind } from './types'
 import type { FlowAttentionMatrix, FlowStage, FlowStageRole } from '../semantic/flowSimulation'
 import type { WalkthroughStep } from '../semantic/walkthroughSteps'
-import { expandComposableNodeSteps, inferComponentKind } from './componentLibrary'
+import { expandComposableNodeSteps, inferComponentKind } from '../../modular/primitives/composableExpander'
 
 function toTensorRef(t: TensorInfo): TensorRef {
   return {
@@ -98,31 +98,60 @@ function compactOpBadge(opKind: string): string {
   return SHORT_OP_BADGE[up] || (up.length > 8 ? up.slice(0, 7) : up)
 }
 
+function mapInnerBlockKind(kind: string): SemanticNode['kind'] {
+  switch (kind) {
+    case 'norm':
+      return 'norm_1'
+    case 'attn':
+      return 'attention'
+    case 'cross_attn':
+      return 'cross_attention'
+    case 'ffn':
+      return 'ffn'
+    case 'residual':
+      return 'residual_add_1'
+    default:
+      return 'structural_module'
+  }
+}
+
 function buildModuleChildNodes(
   node: ConcreteTopologyNode,
   matchedTensors: TensorInfo[]
 ): SemanticNode[] {
   const badge = compactOpBadge(node.opKind)
-  const children: SemanticNode[] = node.subModules.map((subName, idx) => {
+  const items = node.innerBlocks?.length
+    ? node.innerBlocks
+    : node.subModules.map((subName, idx) => ({
+        idSuffix: `mod_${idx}`,
+        label: subName,
+        sublabel: undefined as string | undefined,
+        kind: 'structural_module',
+        expandable: false,
+      }))
+
+  const children: SemanticNode[] = items.map((blk, idx) => {
     const matched = matchedTensors[idx]
     const subId = `${node.id}__mod_${idx}`
     const tRefs = matched ? [toTensorRef(matched)] : undefined
+    const derivedShape = matched?.shape ? `[${matched.shape.join(' x ')}]` : node.shapeStr
     return {
       id: subId,
-      kind: 'structural_module',
-      label: subName,
-      sublabel: matched?.shape ? `[${matched.shape.join(' x ')}]` : idx === 0 ? node.shapeStr : undefined,
-      badge,
-      shape_str: matched?.shape ? `[${matched.shape.join(' x ')}]` : node.shapeStr,
+      kind: node.innerBlocks?.length ? mapInnerBlockKind(blk.kind) : 'structural_module',
+      label: blk.label,
+      sublabel: blk.sublabel ?? (matched?.shape ? `[${matched.shape.join(' x ')}]` : idx === 0 ? node.shapeStr : undefined),
+      badge: node.innerBlocks?.length ? compactOpBadge(blk.kind) : badge,
+      shape_str: derivedShape,
       dtype: matched?.dtype ?? null,
       params: matched?.numel ?? null,
       verified_params: matched?.numel ?? null,
       param_source: (matched?.numel ? 'safetensors' : 'unknown') as ParamSource,
       tensors: tRefs,
-      is_expandable: false,
+      is_expandable: Boolean(blk.expandable),
       default_detail_level: 2,
       description: node.summary,
       details: {
+        idSuffix: blk.idSuffix,
         formula: node.formula,
         opKind: node.opKind,
       },
@@ -972,6 +1001,14 @@ export function computeComposableDiagramLayout(
     const subShort = ir.subfamilyId.split('.').slice(1).join('.').replace(/_/g, ' ')
     const customMech = spec.customArch?.distinctiveMechanisms?.[0]
     const customWrapped = customMech ? wrapLines(customMech, 28) : []
+    const extraLeftLines: Array<[string, string][]> = (ir.customLeftCallouts ?? []).slice(0, 2).map(c => [
+      [`${c.title}: `, ''],
+      [wrapLines(c.detail, 26)[0], 'accent'],
+    ])
+    const extraRightLines: Array<[string, string][]> = (ir.customRightCallouts ?? []).slice(0, 2).map(c => [
+      [`${c.title}: `, ''],
+      [wrapLines(c.detail, 26)[0], 'accent'],
+    ])
     if (magnifiedInsets.length === 0) {
       callouts.push({
         x: outerContainer.x + outerContainer.w + 46,
@@ -982,10 +1019,21 @@ export function computeComposableDiagramLayout(
           ...(domWrapped[1] ? [[[domWrapped[1], 'accent']] as [string, string][]] : []),
           [['Subfamily: ', ''], [subShort, 'accent']],
           ...(customWrapped[0] ? [[['Mechanism: ', ''], [customWrapped[0], 'accent']] as [string, string][]] : []),
+          ...extraRightLines,
         ],
         targetX: topAnchor.rightX + 4,
         targetY: topAnchor.y + 26,
       })
+      if (extraLeftLines.length > 0) {
+        callouts.push({
+          x: calloutX,
+          y: topAnchor.y + 12,
+          align: 'end',
+          lines: extraLeftLines,
+          targetX: topAnchor.leftX - 4,
+          targetY: topAnchor.y + 24,
+        })
+      }
     } else {
       callouts.push({
         x: calloutX,
@@ -995,10 +1043,21 @@ export function computeComposableDiagramLayout(
           [['Domain: ', ''], [domWrapped[0], 'accent']],
           [['Subfamily: ', ''], [subShort, 'accent']],
           ...(customWrapped[0] ? [[['Key: ', ''], [customWrapped[0], 'accent']] as [string, string][]] : []),
+          ...extraLeftLines,
         ],
         targetX: topAnchor.leftX - 4,
         targetY: topAnchor.y + 24,
       })
+      if (extraRightLines.length > 0) {
+        callouts.push({
+          x: insetX,
+          y: nextInsetY + 16,
+          align: 'start',
+          lines: extraRightLines,
+          targetX: topAnchor.rightX + 4,
+          targetY: topAnchor.y + 26,
+        })
+      }
     }
   }
   if (midAnchor && midAnchor.id !== topAnchor?.id && midAnchor.id !== botAnchor?.id) {
@@ -1100,8 +1159,9 @@ export function computeComposableDiagramLayout(
   const insetRight = magnifiedInsets.length > 0
     ? insetX + shiftX + insetW + 60
     : Math.max(outerContainer.x + outerContainer.w + 100, maxContentRight + shiftX + 140, estCalloutRight + 40)
+  const maxCalloutBottom = callouts.reduce((maxY, c) => Math.max(maxY, c.y + c.lines.length * 18 + 24), 0)
   const totalWidth = Math.max(1120, insetRight)
-  const totalHeight = Math.max(700, outerContainer.y + outerContainer.h + 110, y + 96, nextInsetY + 60)
+  const totalHeight = Math.max(700, outerContainer.y + outerContainer.h + 110, y + 96, nextInsetY + 60, maxCalloutBottom)
 
   return {
     width: totalWidth,

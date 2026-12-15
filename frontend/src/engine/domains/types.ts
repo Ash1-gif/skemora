@@ -274,6 +274,13 @@ export interface TopologyStageTemplate {
   formula: string
   summary: string
   subModules: string[]
+  innerBlocks?: Array<{
+    idSuffix: string
+    label: string
+    sublabel?: string
+    kind: string
+    expandable?: boolean
+  }>
   subSteps?: SubStepTemplate[]
   tensorPatterns?: string[]
   previewKind?: PreviewMatrixKind
@@ -318,6 +325,13 @@ export interface ConcreteTopologyNode {
   formula: string
   summary: string
   subModules: string[]
+  innerBlocks?: Array<{
+    idSuffix: string
+    label: string
+    sublabel?: string
+    kind: string
+    expandable?: boolean
+  }>
   subSteps?: SubStepTemplate[]
   tensorPatterns: string[]
   previewKind: PreviewMatrixKind
@@ -342,6 +356,8 @@ export interface SubfamilyEngineIR {
   outputLabel: string
   nodes: ConcreteTopologyNode[]
   edges: ConcreteTopologyEdge[]
+  customLeftCallouts?: Array<{ title: string; detail: string }>
+  customRightCallouts?: Array<{ title: string; detail: string }>
 }
 
 export interface DomainCatalogFile {

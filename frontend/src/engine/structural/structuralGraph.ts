@@ -4,8 +4,8 @@
  * and collapses contiguous AND interleaved repeating numbered blocks by structural signature hash.
  */
 import type { MetadataCoverage, TensorInfo, TensorRef } from '../../graph/types'
-import { buildSubfamilyEngineIR, classifyDomainArchitecture } from '../domains/classifier'
-import { resolveModularArchitecture } from '../models'
+import { buildSubfamilyEngineIR, classifyDomainArchitecture } from '../../modular/evidence/domainClassifier'
+import { resolveShowcaseSpecSync } from '../../modular/custom/registry'
 import type { ArchSpec, StructuralModuleNode, StructuralOpKind, StructuralSpec } from '../spec'
 
 const QUANT_SCALE_RE = /(?:^|\.)(?:weight_scale(?:_inv)?|scale_inv|input_scale|activation_scale|weight_amax|amax|qzeros|outer_scale_denominator)$/i
@@ -460,11 +460,7 @@ export function buildStructuralArchSpec(
         })
       : null
 
-  const modularResolved = resolveModularArchitecture({
-    modelId: name,
-    modelType: rawCfg?.model_type ?? null,
-    pipelineClass: pipelineClass ?? null,
-  })
+  const customSpec = resolveShowcaseSpecSync(name)
   return {
     name,
     model_type: mt,
@@ -512,7 +508,7 @@ export function buildStructuralArchSpec(
     structural,
     subfamilyGraph: matchedSubfamilyGraph,
     domainClassification: classification,
-    customArch: modularResolved?.customSpec ?? null,
+    customArch: customSpec,
     perLayerSchedule: domainInfo.perLayerSchedule,
     quantization: classification.quantization ?? null,
     requires_trust_remote_code: classification.requiresTrustRemoteCode ?? false,

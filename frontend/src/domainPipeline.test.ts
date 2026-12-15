@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest'
+import { beforeAll, describe, it, expect } from 'vitest'
+import { preloadAllSubfamilies } from './modular/subfamilies/registry'
 import {
   DOMAIN_FAMILIES,
   classifyDomainArchitecture,
@@ -125,6 +126,10 @@ const REPRESENTATIVE_FIXTURES: Record<DomainFamilyId, { cfg: Record<string, any>
 }
 
 describe('18 Level-One Domain Family Automatic Pipeline (P0)', () => {
+  beforeAll(async () => {
+    await preloadAllSubfamilies()
+  })
+
   it('registers all 18 canonical domain families (17 neural + 1 optional classical_ml)', () => {
     expect(DOMAIN_FAMILIES.length).toBe(18)
     const ids = DOMAIN_FAMILIES.map(f => f.id)

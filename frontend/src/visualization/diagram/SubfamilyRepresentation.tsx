@@ -5,7 +5,7 @@
  */
 import React, { useMemo } from 'react'
 import { extractSubfamilyCommonTraits } from '../../engine/domains/subfamilyMetadata'
-import { listArchitecturesForSubfamily } from '../../engine/models'
+import { SHOWCASE_INDEX } from '../../modular/custom/index.generated'
 import { FAMILY_PROFILES } from './FamilyRepresentation'
 import type { DomainClassification } from '../../engine/domains/types'
 
@@ -43,9 +43,12 @@ export const SubfamilyRepresentation: React.FC<SubfamilyRepresentationProps> = (
     () => extractSubfamilyCommonTraits(subfamilyId, classification),
     [subfamilyId, classification]
   )
-  const modularArchs = useMemo(() => listArchitecturesForSubfamily(subfamilyId), [subfamilyId])
+  const modularArchs = useMemo(
+    () => SHOWCASE_INDEX.filter(s => s.subfamilyId === subfamilyId),
+    [subfamilyId]
+  )
   const modularRepoCount = useMemo(
-    () => modularArchs.reduce((acc, a) => acc + a.repos.length, 0),
+    () => modularArchs.reduce((acc, a) => acc + a.repoIds.length, 0),
     [modularArchs]
   )
   const profile = FAMILY_PROFILES[traits.domainFamily] ?? FAMILY_PROFILES.text

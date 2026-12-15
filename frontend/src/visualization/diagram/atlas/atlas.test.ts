@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { parseConfig, type ArchSpec } from '../../../engine/spec'
-import { buildGraph } from '../../../graph/topology'
 import { buildSemanticTree } from '../../../engine/semantic/tree'
 import {
   buildFlowTimeline,
@@ -150,11 +149,13 @@ describe('architecture accuracy', () => {
     expect(atlas.flows.get('norm_1')?.pairs[0].a).toBe('tL1_ple_update')
     for (const layer of [0, 2]) expect(build(s, 3, layer).timeline.some(x => x.id === 'ngram_table')).toBe(false)
     expect(spec('Qwen/Qwen3.5-0.8B').delta?.tables).toEqual([])
-    for (const level of [1, 2, 3] as const) {
-      const graph = buildGraph('qwen4', s, [], false, null, 1, level)
-      expect(graph.nodes.find(n => n.id === 'l1_ngram_table')?.estimated_params).toBe(20480458752)
-      expect(graph.edges.filter(edge => edge.dst === 'l1_norm1').map(edge => edge.src)).toEqual(['l1_ple_update'])
-    }
+    const tree = buildSemanticTree(s, [], 1, 0)
+    const walkIds = (node: ReturnType<typeof buildSemanticTree>): ReturnType<typeof buildSemanticTree>[] => [
+      node,
+      ...(node.children ? node.children.flatMap(walkIds) : []),
+    ]
+    const ngramNode = walkIds(tree).find(n => n.id === 'layer_1_ngram_table')
+    expect(ngramNode?.estimated_params).toBe(20480458752)
   })
 
 

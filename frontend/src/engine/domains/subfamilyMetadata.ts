@@ -8,7 +8,7 @@ import type {
   DomainFamilyId,
   SubfamilyCatalogEntry,
 } from './types'
-import { getCatalogSubfamilies, getDomainFamilyMeta } from './classifier'
+import { getCatalogSubfamilies, getDomainFamilyMeta } from '../../modular/evidence/domainClassifier'
 
 export interface SubfamilyCommonTraits {
   subfamilyId: string

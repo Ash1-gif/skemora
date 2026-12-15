@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import struct
 import subprocess
 import sys
 import time
@@ -15,6 +16,71 @@ from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "backend" / "tests" / "fixtures"
+
+def _make_st_header(entries: dict[str, tuple[str, list[int]]]) -> bytes:
+    raw = {k: {"dtype": dt, "shape": sh, "data_offsets": [0, 64]} for k, (dt, sh) in entries.items()}
+    jb = json.dumps(raw, separators=(",", ":")).encode("utf-8")
+    return struct.pack("<Q", len(jb)) + jb
+
+def _build_st_payloads(fixtures: dict[str, dict]) -> dict[str, tuple[dict, bytes]]:
+    payloads: dict[str, tuple[dict, bytes]] = {}
+    for mid, cfg in fixtures.items():
+        header_tensors: dict[str, tuple[str, list[int]]] = {}
+        weight_map: dict[str, str] = {}
+        if "vit" in mid.lower():
+            header_tensors = {
+                "vit.embeddings.patch_embeddings.projection.weight": ("F32", [768, 3, 16, 16]),
+                "vit.encoder.layer.0.attention.attention.query.weight": ("F32", [768, 768]),
+                "classifier.weight": ("F32", [1000, 768]),
+            }
+            for k in header_tensors:
+                weight_map[k] = "model-00001.safetensors"
+            for layer_idx in range(int(cfg.get("num_hidden_layers", 12))):
+                weight_map[f"vit.encoder.layer.{layer_idx}.attention.attention.query.weight"] = "model-00001.safetensors"
+        elif "vl" in mid.lower():
+            header_tensors = {
+                "visual.patch_embed.proj.weight": ("BF16", [1280, 3, 2, 14, 14]),
+                "visual.blocks.0.attn.qkv.weight": ("BF16", [3840, 1280]),
+                "visual.merger.mlp.0.weight": ("BF16", [5120, 5120]),
+                "visual.merger.mlp.2.weight": ("BF16", [3584, 5120]),
+                "model.embed_tokens.weight": ("BF16", [152064, 3584]),
+                "model.layers.0.self_attn.q_proj.weight": ("BF16", [3584, 3584]),
+            }
+            for k in header_tensors:
+                weight_map[k] = "model-00001.safetensors"
+            for v_idx in range(int(cfg.get("vision_config", {}).get("depth", 32))):
+                weight_map[f"visual.blocks.{v_idx}.attn.qkv.weight"] = "model-00001.safetensors"
+            for t_idx in range(int(cfg.get("num_hidden_layers", 28))):
+                weight_map[f"model.layers.{t_idx}.self_attn.q_proj.weight"] = "model-00001.safetensors"
+        else:
+            h = int(cfg.get("hidden_size", 1024))
+            v = int(cfg.get("vocab_size", 32000))
+            inter = int(cfg.get("intermediate_size", h * 3))
+            n_layers = int(cfg.get("num_hidden_layers", 24))
+            n_heads = int(cfg.get("num_attention_heads", 16))
+            h_dim = int(cfg.get("head_dim", h // n_heads))
+            q_dim = n_heads * h_dim
+            kv_dim = int(cfg.get("num_key_value_heads", 8)) * h_dim
+            header_tensors = {
+                "model.embed_tokens.weight": ("BF16", [v, h]),
+                "model.layers.0.self_attn.q_proj.weight": ("BF16", [q_dim, h]),
+                "model.layers.0.self_attn.k_proj.weight": ("BF16", [kv_dim, h]),
+                "model.layers.0.self_attn.v_proj.weight": ("BF16", [kv_dim, h]),
+                "model.layers.0.self_attn.o_proj.weight": ("BF16", [h, q_dim]),
+                "model.layers.0.mlp.gate_proj.weight": ("BF16", [inter, h]),
+                "model.layers.3.self_attn.q_proj.weight": ("BF16", [q_dim, h]),
+                "model.norm.weight": ("BF16", [h]),
+            }
+            if not cfg.get("tie_word_embeddings"):
+                header_tensors["lm_head.weight"] = ("BF16", [v, h])
+            for k in header_tensors:
+                weight_map[k] = "model-00001.safetensors"
+            for layer_idx in range(n_layers):
+                weight_map[f"model.layers.{layer_idx}.self_attn.q_proj.weight"] = "model-00001.safetensors"
+                weight_map[f"model.layers.{layer_idx}.mlp.gate_proj.weight"] = "model-00001.safetensors"
+        idx = {"metadata": {"total_size": 1_200_000_000}, "weight_map": weight_map}
+        payloads[mid] = (idx, _make_st_header(header_tensors))
+    return payloads
 
 MODEL_FIXTURES = {
     "HuggingFaceTB/SmolLM3-3B": FIXTURES / "smollm3_3b.json",
@@ -73,6 +139,7 @@ def preview_server(port: int = 4179):
 
 def main() -> int:
     loaded_fixtures = {k: json.loads(p.read_text(encoding="utf-8")) for k, p in MODEL_FIXTURES.items()}
+    st_payloads = _build_st_payloads(loaded_fixtures)
     console_errors: list[str] = []
     page_errors: list[str] = []
 
@@ -102,6 +169,27 @@ def main() -> int:
                     if model_id in url and url.endswith("/config.json"):
                         route.fulfill(status=200, content_type="application/json", body=json.dumps(cfg))
                         return
+                    if model_id in url and url.endswith("/model.safetensors.index.json"):
+                        idx_obj, _ = st_payloads[model_id]
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps(idx_obj))
+                        return
+                    if model_id in url and ".safetensors" in url:
+                        _, blob = st_payloads[model_id]
+                        rng = route.request.headers.get("range", "")
+                        if rng.startswith("bytes="):
+                            part = rng[6:].split("-", 1)
+                            start = int(part[0]) if part[0] else 0
+                            end = int(part[1]) if part[1] else len(blob) - 1
+                            chunk = blob[start : end + 1]
+                            route.fulfill(
+                                status=206,
+                                headers={"Content-Range": f"bytes {start}-{start + len(chunk) - 1}/{len(blob) + 1024}"},
+                                content_type="application/octet-stream",
+                                body=chunk,
+                            )
+                        else:
+                            route.fulfill(status=200, content_type="application/octet-stream", body=blob)
+                        return
                 if url.endswith("/config.json"):
                     route.fulfill(
                         status=200,
@@ -110,7 +198,6 @@ def main() -> int:
                     )
                     return
                 if "safetensors" in url:
-                    # Gracefully fall back to config-only mode without aborting Chromium network
                     route.fulfill(status=404, content_type="text/plain", body="Not present in offline fixture")
                     return
                 route.fulfill(status=200, content_type="application/json", body="{}")

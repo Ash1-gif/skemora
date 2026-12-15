@@ -1,7 +1,9 @@
 import { Fragment, useEffect, useState, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
 import {
   fetchArchSpec,
+  fetchCompiledScene,
   fetchModelInventory,
+  getCachedCompiledScene,
   searchModels,
   HuggingFaceApiError,
   downloadArchitectureDiagram,
@@ -9,6 +11,7 @@ import {
   svgToPngBlob,
   triggerDownload,
 } from '../../shared/api/api'
+import type { CompiledModelScene } from '../../modular'
 import { fmtParams, fmtNum, type ArchSpec } from '../../shared/model-metadata/types'
 import { EXAMPLES } from '../../data/curatedModels'
 import { FamilyRepresentation } from './FamilyRepresentation'
@@ -186,6 +189,7 @@ function remapVisionLayerNodeId(
 }
 
 export default function DiagramView({ model }: { model: string }) {
+  const [compiledScene, setCompiledScene] = useState<CompiledModelScene | null>(null)
   const [spec, setSpec] = useState<ArchSpec | null>(null)
   const [tensors, setTensors] = useState<TensorInfo[]>([])
   const [inventoryCoverage, setInventoryCoverage] = useState<MetadataCoverage | null>(null)
@@ -493,48 +497,27 @@ export default function DiagramView({ model }: { model: string }) {
     setErr('')
     fittedKeyRef.current = null
     ;(async () => {
-      const loadOnce = async () => {
-        const [s, inv] = await Promise.all([
-          fetchArchSpec(model, controller.signal),
-          fetchModelInventory(model, controller.signal, selectedLayer).catch(invErr => {
-            if (invErr?.name === 'AbortError' && (!active || controller.signal.aborted)) {
-              throw invErr
-            }
-            return {
-              tensors: [],
-              available: false,
-              note: null as string | null,
-              coverage: undefined as unknown as MetadataCoverage,
-            }
-          }),
-        ])
-        return { s, inv }
-      }
+      const loadOnce = async () => fetchCompiledScene(model, controller.signal)
 
       try {
-        let loaded: { s: ArchSpec; inv: { tensors: TensorInfo[]; available: boolean; note?: string | null; coverage: MetadataCoverage } }
+        let scene: CompiledModelScene
         try {
-          loaded = await loadOnce()
+          scene = await loadOnce()
         } catch (firstErr: any) {
           if (!active || controller.signal.aborted) return
           if (firstErr?.name === 'AbortError') {
             // Upstream shared request aborted while this mount is still active — retry cleanly
-            loaded = await loadOnce()
+            scene = await loadOnce()
           } else {
             throw firstErr
           }
         }
         if (!active || controller.signal.aborted) return
-        const { s, inv } = loaded
-        const annotated = inv.tensors.length > 0 ? annotate(inv.tensors) : []
-        const verifiedSpec: ArchSpec = { ...s }
-        if (annotated.length > 0) {
-          verifySpecAgainstTensors(verifiedSpec, annotated, inv.coverage)
-        }
-        setSpec(verifiedSpec)
-        setTensors(annotated)
-        setInventoryCoverage(inv.coverage ?? null)
-        setInventoryNote(inv.note ?? null)
+        setCompiledScene(scene)
+        setSpec(scene.archSpec)
+        setTensors(scene.tensors)
+        setInventoryCoverage(scene.evidence.inventory.coverage ?? null)
+        setInventoryNote(scene.evidence.inventory.note ?? null)
         setLoading(false)
       } catch (e: any) {
         if (!active || controller.signal.aborted) return
@@ -558,6 +541,15 @@ export default function DiagramView({ model }: { model: string }) {
     fetchModelInventory(model, controller.signal, selectedLayer)
       .then(inv => {
         if (!active || !inv.tensors.length) return
+        const updatedScene = getCachedCompiledScene(model)
+        if (updatedScene) {
+          setCompiledScene(updatedScene)
+          setSpec(updatedScene.archSpec)
+          setTensors(updatedScene.tensors)
+          setInventoryCoverage(updatedScene.evidence.inventory.coverage ?? null)
+          setInventoryNote(updatedScene.evidence.inventory.note ?? null)
+          return
+        }
         const annotated = annotate(inv.tensors)
         setTensors(annotated)
         setInventoryCoverage(inv.coverage ?? null)
@@ -576,11 +568,14 @@ export default function DiagramView({ model }: { model: string }) {
     }
   }, [model, selectedLayer, selectedVisionLayer, inventoryCoverage?.shardsNotInspected, spec !== null])
 
-  // Build semantic tree
+  // Build semantic tree from unified CompiledModelScene
   const semanticTree = useMemo(() => {
+    if (compiledScene) {
+      return compiledScene.buildSemanticTreeForLayer(selectedLayer, selectedVisionLayer)
+    }
     if (!spec) return null
     return buildSemanticTree(spec, tensors, selectedLayer, selectedVisionLayer)
-  }, [spec, tensors, selectedLayer, selectedVisionLayer])
+  }, [compiledScene, spec, tensors, selectedLayer, selectedVisionLayer])
 
   // Current workspace state object
   const workspaceState: WorkspaceState = useMemo(
@@ -599,19 +594,22 @@ export default function DiagramView({ model }: { model: string }) {
 
   // Compute dynamic diagram layout
   const layout = useMemo(() => {
+    if (compiledScene) return compiledScene.computeLayout(workspaceState)
     if (!semanticTree || !spec) return null
     return computeDiagramLayout(semanticTree, spec, workspaceState)
-  }, [semanticTree, spec, workspaceState])
+  }, [compiledScene, semanticTree, spec, workspaceState])
 
   // Render 2D SVG string — NEVER depends on scale, tx, or ty, and skipped when 3D WebGL scene is active
   const svgString = useMemo(() => {
-    if (!layout || !spec || spatial) return ''
+    if (spatial) return ''
+    if (compiledScene) return compiledScene.renderSvg(workspaceState, true)
+    if (!layout || !spec) return ''
     return renderSemanticDiagram(layout, spec, workspaceState, {
       interactive: true,
       selectedNodeId,
       focusedNodeId,
     })
-  }, [layout, spec, workspaceState, selectedNodeId, focusedNodeId, spatial])
+  }, [compiledScene, layout, spec, workspaceState, selectedNodeId, focusedNodeId, spatial])
 
   // 3D Interactive Token & Vision Flow Simulation
   const flowTokens = useMemo(() => {
@@ -626,14 +624,16 @@ export default function DiagramView({ model }: { model: string }) {
 
   const flowTimeline = useMemo(() => {
     if (!spec || !spatial) return []
-    return buildFlowTimeline(spec, semanticTree, layout, {
+    const opts = {
       prompt: flowPrompt,
       preset,
       selectedLayer,
       selectedVisionLayer,
       imagePreset,
-    })
-  }, [spec, spatial, semanticTree, layout, flowPrompt, preset, selectedLayer, selectedVisionLayer, imagePreset])
+    }
+    if (compiledScene) return compiledScene.buildFlowTimeline(opts)
+    return buildFlowTimeline(spec, semanticTree, layout, opts)
+  }, [compiledScene, spec, spatial, semanticTree, layout, flowPrompt, preset, selectedLayer, selectedVisionLayer, imagePreset])
 
   useEffect(() => {
     if (flowTimeline.length === 0) {
@@ -847,7 +847,9 @@ export default function DiagramView({ model }: { model: string }) {
       return
     }
     const oldLayer = selectedLayer
-    const nextTree = buildSemanticTree(spec, tensors, newLayer, selectedVisionLayer)
+    const nextTree = compiledScene
+      ? compiledScene.buildSemanticTreeForLayer(newLayer, selectedVisionLayer)
+      : buildSemanticTree(spec, tensors, newLayer, selectedVisionLayer)
 
     if (focusedNodeId) {
       const remappedFocus = remapLayerNodeId(focusedNodeId, oldLayer, newLayer, spec)
@@ -868,7 +870,9 @@ export default function DiagramView({ model }: { model: string }) {
       return
     }
     const oldVLayer = selectedVisionLayer
-    const nextTree = buildSemanticTree(spec, tensors, selectedLayer, newVLayer)
+    const nextTree = compiledScene
+      ? compiledScene.buildSemanticTreeForLayer(selectedLayer, newVLayer)
+      : buildSemanticTree(spec, tensors, selectedLayer, newVLayer)
 
     if (focusedNodeId) {
       const remappedFocus = remapVisionLayerNodeId(focusedNodeId, oldVLayer, newVLayer)
@@ -911,21 +915,28 @@ export default function DiagramView({ model }: { model: string }) {
   const searchMatches = useMemo(() => {
     const q = searchQuery.toLowerCase().trim()
     if (!q || fullTreeEntries.length === 0) return []
-    const matches: SearchTreeEntry[] = []
+    const scored: Array<{ entry: SearchTreeEntry; score: number }> = []
     for (const entry of fullTreeEntries) {
       const n = entry.node
+      let score = 0
       if (
         n.label.toLowerCase().includes(q) ||
         n.id.toLowerCase().includes(q) ||
-        n.kind.toLowerCase().includes(q) ||
-        (n.badge && n.badge.toLowerCase().includes(q)) ||
-        (n.sublabel && n.sublabel.toLowerCase().includes(q)) ||
-        (n.evidence && n.evidence.toLowerCase().includes(q))
+        n.kind.toLowerCase().includes(q)
       ) {
-        matches.push(entry)
+        score = 3
+      } else if (
+        (n.badge && n.badge.toLowerCase().includes(q)) ||
+        (n.sublabel && n.sublabel.toLowerCase().includes(q))
+      ) {
+        score = 2
+      } else if (n.evidence && n.evidence.toLowerCase().includes(q)) {
+        score = 1
       }
+      if (score > 0) scored.push({ entry, score })
     }
-    return matches.slice(0, 10)
+    scored.sort((a, b) => b.score - a.score)
+    return scored.slice(0, 10).map(s => s.entry)
   }, [fullTreeEntries, searchQuery])
 
   // Zoom to matched component, auto-expanding all ancestors & upgrading preset if needed
@@ -1424,6 +1435,7 @@ export default function DiagramView({ model }: { model: string }) {
             onPromptChange={setFlowPrompt}
             imagePreset={imagePreset}
             onImagePresetChange={setImagePreset}
+            scene={compiledScene}
           />
         </Suspense>
       )}
@@ -1886,6 +1898,8 @@ export default function DiagramView({ model }: { model: string }) {
                   focusTrigger={focus3dTrigger}
                   stageFilter={activeStage}
                   onRegisterCapturePng={handleRegisterCapturePng}
+                  buildAtlasOverride={compiledScene?.buildAtlas}
+                  narrateStageOverride={compiledScene?.narrateStage}
                   mode="explore"
                 />
               </Suspense>

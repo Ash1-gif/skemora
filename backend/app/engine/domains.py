@@ -57,12 +57,19 @@ _COMPOSITE_WRAPPER_TYPES = {
 }
 
 
+_GENERATED_SUBFAMILIES = Path(__file__).resolve().parent / "subfamilies.generated.json"
+
+
 def load_domain_catalog() -> dict[str, Any]:
     if _REPO_CATALOG.exists():
         catalog = json.loads(_REPO_CATALOG.read_text(encoding="utf-8"))
         sub_dir = _REPO_CATALOG.parent / "subfamilies"
         subs: list[dict[str, Any]] = list(catalog.get("subfamilies") or [])
-        if sub_dir.exists():
+        if _GENERATED_SUBFAMILIES.exists():
+            loaded = json.loads(_GENERATED_SUBFAMILIES.read_text(encoding="utf-8"))
+            if isinstance(loaded, list):
+                subs.extend(loaded)
+        elif sub_dir.exists():
             for path in sorted(sub_dir.glob("*.json")):
                 loaded = json.loads(path.read_text(encoding="utf-8"))
                 if isinstance(loaded, list):
@@ -76,17 +83,6 @@ CATALOG = load_domain_catalog()
 DOMAIN_FAMILY_MAP: dict[str, dict[str, Any]] = {
     f["id"]: f for f in CATALOG.get("families", _FALLBACK_FAMILIES)
 }
-
-_MODULAR_REPO_MAP: dict[str, tuple[str, str]] = {}
-_MODELS_FAM_DIR = _REPO_CATALOG.parent.parent / "models" / "families"
-if _MODELS_FAM_DIR.exists():
-    for _fp in sorted(_MODELS_FAM_DIR.glob("*.json")):
-        _mf = json.loads(_fp.read_text(encoding="utf-8"))
-        for _arch in _mf.get("architectures") or []:
-            _sid = _arch.get("subfamilyId") or ""
-            _ak = _arch.get("archKey") or ""
-            for _r in _arch.get("repos") or []:
-                _MODULAR_REPO_MAP[str(_r).lower()] = (_sid, _ak)
 
 
 class QuantizationInfo(BaseModel):
@@ -370,14 +366,6 @@ def classify_domain_architecture(
             mts = [x.lower() for x in entry.get("modelTypes") or []]
             if collapsed_mt in mts:
                 return finalize(entry, entry["domainFamily"], "explicit", [f"collapsed model_type={collapsed_mt} matched {entry['id']}"])
-
-    if model_id and not mt:
-        mod_hit = _MODULAR_REPO_MAP.get(low_id)
-        if mod_hit:
-            mod_sid, mod_ak = mod_hit
-            mod_entry = lookup_entry(mod_sid)
-            if mod_entry:
-                return finalize(mod_entry, mod_entry["domainFamily"], "manifest", [f"modular manifest ({mod_ak}) matched {mod_entry['id']}"], force_structural=bool(tnames) and not cfg_in.get("hidden_size"))
 
     if isinstance(model_index, dict):
         cls_name = str(model_index.get("_class_name") or "DiffusionPipeline").lower()

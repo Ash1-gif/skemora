@@ -1,23 +1,34 @@
-import { parseConfig, verifySpecAgainstTensors, UnsupportedConfigError, type ArchSpec } from '../../engine/spec'
-import { buildStructuralArchSpec } from '../../engine/structural/structuralGraph'
-import { getLocalCheckpoint } from '../../engine/structural/localCheckpoint'
-import { annotate } from '../../graph/mapping'
+import { type ArchSpec } from '../../engine/spec'
 import { fetchInventory, clearTensorCache, type InventoryResult } from '../../graph/tensors'
-import { buildSemanticTree } from '../../engine/semantic/tree'
-import { computeDiagramLayout } from '../../engine/semantic/layout'
-import { renderSemanticDiagram } from '../../engine/semantic/render'
-import type { WorkspaceState, DetailPreset } from '../../engine/semantic/types'
+import type { WorkspaceState } from '../../engine/semantic/types'
+import {
+  clearEvidenceCache,
+  compileModelScene,
+  EvidenceHttpError,
+  loadModelEvidence,
+  probeLayerShardIntoEvidence,
+  type CompiledModelScene,
+} from '../../modular'
 
 // In-memory cache for fast tab-switching and duplicate requests
 const cache = {
+  scenes: new Map<string, Promise<CompiledModelScene>>(),
+  resolvedScenes: new Map<string, CompiledModelScene>(),
   specs: new Map<string, Promise<ArchSpec>>(),
   inventories: new Map<string, Promise<InventoryResult>>(),
 }
 
 export function clearApiCache(): void {
+  cache.scenes.clear()
+  cache.resolvedScenes.clear()
   cache.specs.clear()
   cache.inventories.clear()
+  clearEvidenceCache()
   clearTensorCache()
+}
+
+export function getCachedCompiledScene(modelId: string): CompiledModelScene | null {
+  return cache.resolvedScenes.get(modelId) ?? null
 }
 
 export class HuggingFaceApiError extends Error {
@@ -67,6 +78,12 @@ export function classifyHttpError(status: number, modelId: string): HuggingFaceA
 
 function classifyCaughtError(err: unknown, modelId: string): Error {
   if (err instanceof HuggingFaceApiError) return err
+  if (err instanceof EvidenceHttpError) {
+    if (err.status === 404 && modelId.startsWith('local/')) {
+      return new HuggingFaceApiError(err.message, 'not_found', 404)
+    }
+    return classifyHttpError(err.status, modelId)
+  }
   if (err && typeof err === 'object' && 'name' in err && (err as any).name === 'AbortError') {
     return err as Error
   }
@@ -167,131 +184,32 @@ export async function resolveSubConfigBase(json: Record<string, any>, modelId: s
   return updated
 }
 
-async function tryFetchJson(url: string): Promise<Record<string, any> | null> {
-  try {
-    const res = await fetch(url)
-    if (res.ok && typeof res.json === 'function') {
-      const data = await res.json()
-      return data && typeof data === 'object' ? data : null
-    }
-  } catch {
-    // ignore optional discovery probe errors
+export function fetchCompiledScene(modelId: string, signal?: AbortSignal): Promise<CompiledModelScene> {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('Aborted', 'AbortError'))
   }
-  return null
-}
-
-async function resolveArchOrStructural(modelId: string): Promise<ArchSpec> {
-  const localBundle = getLocalCheckpoint(modelId)
-  if (modelId.startsWith('local/') && !localBundle) {
-    throw new HuggingFaceApiError(
-      `Local checkpoint '${modelId}' is not loaded in this browser tab. Re-select the local .safetensors file from the home screen.`,
-      'not_found',
-      404
-    )
-  }
-  if (localBundle) {
-    if (localBundle.rawConfig) {
+  let p = cache.scenes.get(modelId)
+  if (!p) {
+    p = (async () => {
       try {
-        const spec = parseConfig(localBundle.rawConfig, modelId)
-        return spec
+        const evidence = await loadModelEvidence(modelId)
+        const scene = compileModelScene(evidence)
+        cache.resolvedScenes.set(modelId, scene)
+        return scene
       } catch (err) {
-        if (!(err instanceof UnsupportedConfigError)) throw err
+        throw classifyCaughtError(err, modelId)
       }
-    }
-    return buildStructuralArchSpec(modelId, localBundle.inventory.tensors, {
-      rawConfig: localBundle.rawConfig,
-      modelIndex: localBundle.modelIndex,
-      coverage: localBundle.inventory.coverage,
-      isLocal: true,
+    })()
+
+    cache.scenes.set(modelId, p)
+    p.catch(() => {
+      if (cache.scenes.get(modelId) === p) {
+        cache.scenes.delete(modelId)
+        cache.resolvedScenes.delete(modelId)
+      }
     })
   }
-
-  const url = `https://huggingface.co/${modelId}/raw/main/config.json`
-  const res = await fetch(url)
-  let rawJson: Record<string, any> | null = null
-  let configHttpError: HuggingFaceApiError | null = null
-
-  if (res.ok) {
-    rawJson = await res.json()
-  } else {
-    configHttpError = classifyHttpError(res.status, modelId)
-    // Immediate fail for auth/forbidden/rate errors; never bypass gated repo access
-    if (res.status === 401 || res.status === 403) {
-      throw configHttpError
-    }
-  }
-
-  if (rawJson) {
-    try {
-      const resolved = await resolveSubConfigBase(rawJson, modelId)
-      return parseConfig(resolved, modelId)
-    } catch (err) {
-      if (!(err instanceof UnsupportedConfigError)) {
-        throw err
-      }
-      // Recoverable unsupported config (timm, audio, custom transformers) -> attempt SafeTensors Structural Auto-Discovery
-    }
-  }
-
-  // Fallback Rung 3: Check Diffusers model_index.json, Sentence-Transformers modules.json, PEFT adapter_config.json, HF Repo API meta, and/or SafeTensors headers
-  const shouldProbeManifests = configHttpError?.status === 404 || rawJson == null
-  const [repoMetaRaw, modelIndex, modulesRaw, adapterConfig, inv] = await Promise.all([
-    shouldProbeManifests ? tryFetchJson(`https://huggingface.co/api/models/${modelId}`) : Promise.resolve(null),
-    shouldProbeManifests
-      ? tryFetchJson(`https://huggingface.co/${modelId}/raw/main/model_index.json`)
-      : Promise.resolve(null),
-    shouldProbeManifests
-      ? tryFetchJson(`https://huggingface.co/${modelId}/raw/main/modules.json`)
-      : Promise.resolve(null),
-    shouldProbeManifests
-      ? tryFetchJson(`https://huggingface.co/${modelId}/raw/main/adapter_config.json`)
-      : Promise.resolve(null),
-    fetchModelInventory(modelId).catch(() => ({
-      tensors: [],
-      available: false,
-      coverage: undefined as any,
-    })),
-  ])
-  const modulesJson = Array.isArray(modulesRaw) ? modulesRaw : null
-  const pipelineTag =
-    typeof repoMetaRaw?.pipeline_tag === 'string' && repoMetaRaw.pipeline_tag.trim()
-      ? repoMetaRaw.pipeline_tag.trim()
-      : null
-  const libraryName =
-    typeof repoMetaRaw?.library_name === 'string' && repoMetaRaw.library_name.trim()
-      ? repoMetaRaw.library_name.trim()
-      : null
-
-  if (!rawJson && !modelIndex && Array.isArray(repoMetaRaw?.siblings)) {
-    const siblingFiles: string[] = repoMetaRaw.siblings
-      .map((s: any) => (typeof s?.rfilename === 'string' ? s.rfilename : ''))
-      .filter(Boolean)
-    const nestedCfgPath =
-      siblingFiles.find(f => f === 'transformer/config.json' || f === 'unet/config.json' || f === 'asset/gpt/config.json') ||
-      siblingFiles.find(f => f.endsWith('/config.json') && !f.includes('tokenizer') && !f.includes('safety'))
-    if (nestedCfgPath) {
-      rawJson = await tryFetchJson(`https://huggingface.co/${modelId}/raw/main/${nestedCfgPath}`)
-    }
-  }
-
-  if (inv.available && inv.tensors.length > 0) {
-    return buildStructuralArchSpec(modelId, inv.tensors, {
-      rawConfig: rawJson,
-      modelIndex,
-      modulesJson,
-      adapterConfig,
-      coverage: inv.coverage,
-      isLocal: false,
-      pipelineTag,
-      libraryName,
-    })
-  }
-
-  if (configHttpError && !modelIndex && !modulesJson && !adapterConfig && !rawJson && !pipelineTag && !libraryName) {
-    throw configHttpError
-  }
-  // Parse cleanly using manifests, repo metadata, or nested config fallback
-  return parseConfig(rawJson || {}, modelId, { modelIndex, modulesJson, adapterConfig, pipelineTag, libraryName })
+  return raceWithAbort(p, signal)
 }
 
 export function fetchArchSpec(modelId: string, signal?: AbortSignal): Promise<ArchSpec> {
@@ -300,23 +218,14 @@ export function fetchArchSpec(modelId: string, signal?: AbortSignal): Promise<Ar
   }
   let p = cache.specs.get(modelId)
   if (!p) {
-    p = (async () => {
-      try {
-        return await resolveArchOrStructural(modelId)
-      } catch (err) {
-        throw classifyCaughtError(err, modelId)
-      }
-    })()
-
+    p = fetchCompiledScene(modelId).then(scene => scene.archSpec)
     cache.specs.set(modelId, p)
-    // Evict rejected promises so transient failures never poison the cache
     p.catch(() => {
       if (cache.specs.get(modelId) === p) {
         cache.specs.delete(modelId)
       }
     })
   }
-
   return raceWithAbort(p, signal)
 }
 
@@ -334,28 +243,36 @@ export function fetchModelInventory(
   const cacheKey = hasLayer ? `${baseKey}:layer=${activeLayer}` : baseKey
   let p = cache.inventories.get(cacheKey)
   if (!p) {
-    let base = cache.inventories.get(baseKey)
-    if (!base) {
-      // Never bind a shared cached fetch to an individual caller's AbortSignal
-      base = fetchInventory(modelId, undefined, revision)
-      cache.inventories.set(baseKey, base)
-      base.catch(() => {
-        if (cache.inventories.get(baseKey) === base) {
-          cache.inventories.delete(baseKey)
+    const existingScene = revision === 'main' ? cache.scenes.get(modelId) : undefined
+    if (existingScene) {
+      p = existingScene.then(async scene => {
+        if (hasLayer && scene.evidence.inventory.available && scene.evidence.inventory.coverage.shardsNotInspected > 0) {
+          const updatedEvidence = await probeLayerShardIntoEvidence(scene.evidence, activeLayer!)
+          if (updatedEvidence !== scene.evidence) {
+            const nextScene = compileModelScene(updatedEvidence)
+            cache.resolvedScenes.set(modelId, nextScene)
+            cache.scenes.set(modelId, Promise.resolve(nextScene))
+            return updatedEvidence.inventory
+          }
         }
-      })
-    }
-    if (hasLayer) {
-      // Only fetch layer-specific shards when the base inventory is partial;
-      // otherwise reuse the shared base inventory across all layers.
-      p = base.then(inv => {
-        if (inv.available && inv.coverage.shardsNotInspected > 0) {
-          return fetchInventory(modelId, undefined, revision, activeLayer)
-        }
-        return inv
+        return scene.evidence.inventory
       })
     } else {
-      p = base
+      let base = cache.inventories.get(baseKey)
+      if (!base) {
+        base = fetchInventory(modelId, undefined, revision)
+        cache.inventories.set(baseKey, base)
+        base.catch(() => {
+          if (cache.inventories.get(baseKey) === base) cache.inventories.delete(baseKey)
+        })
+      }
+      p = hasLayer
+        ? base.then(inv =>
+            inv.available && inv.coverage.shardsNotInspected > 0
+              ? fetchInventory(modelId, undefined, revision, activeLayer)
+              : inv
+          )
+        : base
     }
     cache.inventories.set(cacheKey, p)
     p.catch(() => {
@@ -370,6 +287,7 @@ export function fetchModelInventory(
 
 /**
  * Generate standalone vector SVG for any preset (1, 2, 3) or custom workspace arrangement
+ * through the unified `CompiledModelScene` pipeline (preserving patches, badges, and verified tensors).
  */
 export async function generateDiagramSvg(
   modelId: string,
@@ -377,53 +295,12 @@ export async function generateDiagramSvg(
   workspaceState?: Partial<WorkspaceState>,
   signal?: AbortSignal
 ): Promise<string> {
-  const [spec, inv] = await Promise.all([
-    fetchArchSpec(modelId, signal),
-    fetchModelInventory(modelId, signal, workspaceState?.selectedLayer ?? null).catch(() => ({
-      tensors: [],
-      available: false,
-      coverage: undefined as any,
-    })),
-  ])
-
-  const annotated = inv.tensors.length > 0 ? annotate(inv.tensors) : []
-  if (annotated.length > 0) {
-    verifySpecAgainstTensors(spec, annotated, inv.coverage)
+  const scene = await fetchCompiledScene(modelId, signal)
+  if (workspaceState?.selectedLayer != null && scene.evidence.inventory.coverage.shardsNotInspected > 0) {
+    await fetchModelInventory(modelId, signal, workspaceState.selectedLayer).catch(() => null)
   }
-
-  const selectedLayer = workspaceState?.selectedLayer || 0
-  const selectedVisionLayer = workspaceState?.selectedVisionLayer || 0
-  const activeStage = workspaceState?.activeStage ?? 'all'
-  const tree = buildSemanticTree(spec, annotated, selectedLayer, selectedVisionLayer)
-
-  let state: WorkspaceState
-  if (mode === 'workspace' && workspaceState) {
-    state = {
-      preset: workspaceState.preset || 1,
-      expandedIds: workspaceState.expandedIds || new Set(),
-      collapsedIds: workspaceState.collapsedIds || new Set(),
-      selectedLayer,
-      selectedVisionLayer,
-      activeStage,
-      selectedNodeId: null,
-      focusedNodeId: workspaceState.focusedNodeId || null,
-    }
-  } else {
-    const p: DetailPreset = mode === 'preset3' ? 3 : mode === 'preset2' ? 2 : 1
-    state = {
-      preset: p,
-      expandedIds: new Set(),
-      collapsedIds: new Set(),
-      selectedLayer,
-      selectedVisionLayer,
-      activeStage,
-      selectedNodeId: null,
-      focusedNodeId: null,
-    }
-  }
-
-  const layout = computeDiagramLayout(tree, spec, state)
-  return renderSemanticDiagram(layout, spec, state, { interactive: false })
+  const latestScene = getCachedCompiledScene(modelId) ?? scene
+  return latestScene.exportAll4Modes(workspaceState)[mode].svg
 }
 
 function parseSvgDimensions(svgString: string): { width: number; height: number } {

@@ -1,16 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { preloadAllSubfamilies } from './modular/subfamilies/registry'
 import {
   DOMAIN_FAMILIES,
-  classifyDomainArchitecture,
   extractSubfamilyCommonTraits,
   getCatalogSubfamilies,
 } from './engine/domains'
-import {
-  getAllModularManifests,
-  getModularCatalogStats,
-  listArchitecturesForSubfamily,
-  resolveModularArchitecture,
-} from './engine/models'
+import { SHOWCASE_INDEX } from './modular/custom/index.generated'
+import { preloadAllShowcases } from './modular/custom/registry'
 import { parseConfig } from './engine/spec'
 import { buildArchitectureIR } from './engine/ir/architectureIR'
 import { buildSemanticTree } from './engine/semantic/tree'
@@ -27,6 +23,11 @@ import { FAMILY_PROFILES } from './visualization/diagram/FamilyRepresentation'
 import { buildModelAtlas } from './visualization/diagram/atlas/buildAtlas'
 
 describe('Hierarchical 3-Tier Engine (Family -> Subfamily -> Modular Architecture)', () => {
+  beforeAll(async () => {
+    await preloadAllSubfamilies()
+    await preloadAllShowcases()
+  })
+
   it('provides FamilyVisualProfile and 3D Atlas domain motifs for all 18 domain families', () => {
     for (const fam of DOMAIN_FAMILIES) {
       expect(FAMILY_PROFILES[fam.id]).toBeDefined()
@@ -57,37 +58,11 @@ describe('Hierarchical 3-Tier Engine (Family -> Subfamily -> Modular Architectur
     }
   })
 
-  it('indexes 1,203+ verified HF checkpoints across all 18 modular family manifests and routes zero repos to generic_domain', () => {
-    const stats = getModularCatalogStats()
-    expect(stats.familyCount).toBe(18)
-    expect(stats.repoCount).toBeGreaterThanOrEqual(1200)
-    expect(stats.architectureCount).toBeGreaterThanOrEqual(450)
-
-    const sampleRepos = [
-      'deepseek-ai/DeepSeek-V3.2',
-      'zai-org/GLM-5',
-      'moonshotai/Kimi-K2-Instruct',
-      'meta-llama/Llama-4-Scout-17B-16E-Instruct',
-      'Qwen/Qwen3.6-35B-A3B',
-      'black-forest-labs/FLUX.2-dev',
-      'Wan-AI/Wan2.2-TI2V-5B',
-      'facebook/vjepa2-vitl-fpc64-256',
-      'microsoft/TRELLIS.2-4B',
-      'nvidia/GR00T-N1.5-3B',
-      'ibm-esa-geospatial/TerraMind-1.0-base',
-      'Prior-Labs/TabPFN-v2-clf',
-      'chaidiscovery/chai-1',
-      'MahmoodLab/UNI',
-      'ASLP-lab/DiffRhythm-full',
-    ]
-
-    for (const repo of sampleRepos) {
-      const resolved = resolveModularArchitecture({ modelId: repo })
-      expect(resolved).not.toBeNull()
-      const cls = classifyDomainArchitecture({ modelId: repo })
-      expect(cls.classification.subfamilyId).toBe(resolved!.subfamilyId)
-      expect(cls.classification.subfamilyId).not.toMatch(/\.generic_domain$/)
-      expect(listArchitecturesForSubfamily(resolved!.subfamilyId).length).toBeGreaterThan(0)
+  it('indexes sparse flagship showcases cleanly without shipping 1,203 boilerplate stubs', () => {
+    expect(SHOWCASE_INDEX.length).toBeGreaterThanOrEqual(8)
+    for (const s of SHOWCASE_INDEX) {
+      expect(s.repoIds.length).toBeGreaterThan(0)
+      expect(s.subfamilyId).not.toMatch(/\.generic_domain$/)
     }
   })
 
@@ -154,8 +129,7 @@ describe('Hierarchical 3-Tier Engine (Family -> Subfamily -> Modular Architectur
     expect(ssm.layer_types?.filter(x => x === 'attention').length).toBe(4)
   })
 
-  it('verifies every unique architecture entry across all 18 family manifests end-to-end across 2D, 3D Atlas, and Watch Live Explanation', () => {
-    const manifests = getAllModularManifests()
+  it('verifies every sparse showcase end-to-end across 2D, 3D Atlas, and Watch Live Explanation', () => {
     const state = {
       preset: 2 as const,
       expandedIds: new Set<string>(),
@@ -165,66 +139,57 @@ describe('Hierarchical 3-Tier Engine (Family -> Subfamily -> Modular Architectur
       selectedNodeId: null,
       focusedNodeId: null,
     }
-    let verifiedCount = 0
-    for (const mf of manifests) {
-      for (const entry of mf.architectures) {
-        const repRepo = entry.repos[0] || `synthetic/${entry.archKey}`
-        const isPipeline = /Pipeline$|Model$|Pack$/i.test(entry.archKey)
-        const cfg: Record<string, any> = isPipeline
-          ? { _class_name: entry.archKey, hidden_size: 768, num_hidden_layers: 12 }
-          : {
-              model_type: entry.archKey,
-              hidden_size: 768,
-              num_hidden_layers: 12,
-              num_attention_heads: 12,
-              num_key_value_heads: 4,
-              intermediate_size: 2048,
-              vocab_size: 32000,
-              image_size: 224,
-              patch_size: 16,
-            }
-        const spec = parseConfig(cfg, repRepo, isPipeline ? { modelIndex: { _class_name: entry.archKey } } : undefined)
-        expect(spec.customArch?.isCustomCurated).toBe(true)
-        expect(spec.customArch?.displayName.length).toBeGreaterThan(3)
-        expect(spec.customArch?.distinctiveMechanisms.length).toBeGreaterThanOrEqual(2)
+    for (const entry of SHOWCASE_INDEX) {
+      const repRepo = entry.repoIds[0]
+      const isPipeline = entry.id === 'flux-1-dev' || entry.id === 'sdxl-base-1-0'
+      const cfg: Record<string, any> = isPipeline
+        ? { _class_name: entry.id === 'flux-1-dev' ? 'FluxPipeline' : 'StableDiffusionXLPipeline', hidden_size: 768, num_hidden_layers: 12 }
+        : {
+            model_type: entry.id === 'qwen2-5-vl-7b' ? 'qwen2_5_vl' : entry.id === 'deepseek-v3' ? 'deepseek_v3' : 'llama',
+            hidden_size: 768,
+            num_hidden_layers: 12,
+            num_attention_heads: 12,
+            num_key_value_heads: 4,
+            intermediate_size: 2048,
+            vocab_size: 32000,
+          }
+      const spec = parseConfig(cfg, repRepo, isPipeline ? { modelIndex: { _class_name: cfg._class_name } } : undefined)
+      expect(spec.customArch?.isCustomCurated).toBe(true)
 
-        const ir = buildArchitectureIR(spec)
-        expect(ir).not.toBeNull()
-        const tree = buildSemanticTree(spec, [], 0, 0)
-        const layout = computeDiagramLayout(tree, spec, state)
-        const svg = renderSemanticDiagram(layout, spec, state)
-        expect(svg).toContain('<svg')
-        expect(svg).not.toMatch(/\bNaN\b|>undefined</)
+      const ir = buildArchitectureIR(spec)
+      expect(ir).not.toBeNull()
+      const tree = buildSemanticTree(spec, [], 0, 0)
+      const layout = computeDiagramLayout(tree, spec, state)
+      const svg = renderSemanticDiagram(layout, spec, state)
+      expect(svg).toContain('<svg')
+      expect(svg).not.toMatch(/\bNaN\b|>undefined</)
 
-        const tokens = spec.modality !== 'vision' ? tokenizeEffectivePrompt('Verify architecture prompt', spec) : []
-        const grid = spec.vision ? buildVisionPatches(spec) : null
-        const atlas = buildModelAtlas(spec, {
-          preset: 2,
-          depth: 'compact',
-          selectedLayer: 0,
-          selectedVisionLayer: 0,
-          tokens,
-          grid,
-        })
-        expect(atlas.blocks.length).toBeGreaterThanOrEqual(4)
+      const tokens = spec.modality !== 'vision' ? tokenizeEffectivePrompt('Verify architecture prompt', spec) : []
+      const grid = spec.vision ? buildVisionPatches(spec) : null
+      const atlas = buildModelAtlas(spec, {
+        preset: 2,
+        depth: 'compact',
+        selectedLayer: 0,
+        selectedVisionLayer: 0,
+        tokens,
+        grid,
+      })
+      expect(atlas.blocks.length).toBeGreaterThanOrEqual(4)
 
-        const flow = buildFlowTimeline(spec, tree, layout, {
-          prompt: 'Verify architecture prompt',
-          preset: 2,
-          selectedLayer: 0,
-          selectedVisionLayer: 0,
-        })
-        expect(flow.length).toBeGreaterThanOrEqual(4)
-        for (const st of flow) {
-          expect(atlas.flows.has(st.id)).toBe(true)
-          const nar = narrateStage(st, { spec, tokens: tokens.map(t => t.text), grid, layer: 0, visionLayer: 0 })
-          expect(nar.headline.length).toBeGreaterThan(0)
-        }
-        const walk = getWalkthroughSteps(spec, tree, layout, 2, 0, 0)
-        expect(walk.length).toBeGreaterThan(0)
-        verifiedCount += 1
+      const flow = buildFlowTimeline(spec, tree, layout, {
+        prompt: 'Verify architecture prompt',
+        preset: 2,
+        selectedLayer: 0,
+        selectedVisionLayer: 0,
+      })
+      expect(flow.length).toBeGreaterThanOrEqual(4)
+      for (const st of flow) {
+        expect(atlas.flows.has(st.id)).toBe(true)
+        const nar = narrateStage(st, { spec, tokens: tokens.map(t => t.text), grid, layer: 0, visionLayer: 0 })
+        expect(nar.headline.length).toBeGreaterThan(0)
       }
+      const walk = getWalkthroughSteps(spec, tree, layout, 2, 0, 0)
+      expect(walk.length).toBeGreaterThan(0)
     }
-    expect(verifiedCount).toBeGreaterThanOrEqual(460)
   })
 })

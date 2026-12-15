@@ -796,7 +796,7 @@ describe('unified interactive diagram viewer test', () => {
     ;(window as any).location = originalLocation
   })
 
-  it('shows Structural Auto-Discovery banner and opens Request Custom 3D / Live Explanation modal', async () => {
+  it('hides auto-discovery/Tier 3 banners and opens unified Report Error modal for any model', async () => {
     const originalLocation = window.location
     delete (window as any).location
     window.location = {
@@ -844,17 +844,20 @@ describe('unified interactive diagram viewer test', () => {
       throw new Error('Timed out waiting for element')
     }
 
-    const triggerBtn = await waitForEl(() =>
-      container.querySelector<HTMLButtonElement>('.btn-request-custom')
+    const reportBtn = await waitForEl(() =>
+      container.querySelector<HTMLButtonElement>('.btn-report-error')
     )
-    expect(container.querySelector('.autodiscovery-notice-bar')?.textContent).toContain('Structural Auto-Discovery')
-    expect(container.querySelector('.btn-report-error')).toBeNull()
+    expect(container.querySelector('.autodiscovery-notice-bar')).toBeNull()
+    expect(container.querySelector('.btn-request-custom')).toBeNull()
+    expect(container.querySelector('.custom-arch-card')).toBeNull()
+    expect(container.textContent).not.toContain('Tier 3')
 
     await act(async () => {
-      triggerBtn.click()
+      reportBtn.click()
     })
 
     const modal = await waitForEl(() => container.querySelector<HTMLDivElement>('.custom-request-modal'))
+    expect(modal.textContent).toContain('Report Error or Incorrectness')
     expect(modal.textContent).toContain('unlisted-org/experimental-auto-ssm')
     const ghLink = modal.querySelector<HTMLAnchorElement>('a[href*="issues/new"]')
     expect(ghLink?.getAttribute('href')).toContain('issues/new')
@@ -927,6 +930,7 @@ describe('unified interactive diagram viewer test', () => {
       container.querySelector<HTMLButtonElement>('.btn-report-error')
     )
     expect(container.querySelector('.autodiscovery-notice-bar')).toBeNull()
+    expect(container.querySelector('.custom-arch-card')).toBeNull()
 
     await act(async () => {
       reportBtn.click()

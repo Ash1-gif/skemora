@@ -5,7 +5,6 @@
  */
 import React, { useMemo } from 'react'
 import { extractSubfamilyCommonTraits } from '../../engine/domains/subfamilyMetadata'
-import { SHOWCASE_INDEX } from '../../modular/custom/index.generated'
 import { FAMILY_PROFILES } from './FamilyRepresentation'
 import type { DomainClassification } from '../../engine/domains/types'
 
@@ -43,14 +42,6 @@ export const SubfamilyRepresentation: React.FC<SubfamilyRepresentationProps> = (
     () => extractSubfamilyCommonTraits(subfamilyId, classification),
     [subfamilyId, classification]
   )
-  const modularArchs = useMemo(
-    () => SHOWCASE_INDEX.filter(s => s.subfamilyId === subfamilyId),
-    [subfamilyId]
-  )
-  const modularRepoCount = useMemo(
-    () => modularArchs.reduce((acc, a) => acc + a.repoIds.length, 0),
-    [modularArchs]
-  )
   const profile = FAMILY_PROFILES[traits.domainFamily] ?? FAMILY_PROFILES.text
   const stages = traits.stageBadges.slice(0, 5)
 
@@ -84,33 +75,52 @@ export const SubfamilyRepresentation: React.FC<SubfamilyRepresentationProps> = (
       </div>
 
       {stages.length > 0 && (
-        <svg
-          viewBox="0 0 320 52"
-          style={{ width: '100%', height: compact ? 42 : 48, background: '#f8fafc', borderRadius: 6, border: '1px solid #e2e8f0', marginBottom: 6 }}
-          role="img"
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'stretch',
+            gap: 5,
+            padding: 6,
+            background: '#f8fafc',
+            borderRadius: 6,
+            border: '1px solid #e2e8f0',
+            marginBottom: 6,
+          }}
+          role="list"
           aria-label="Subfamily shared stage pipeline"
         >
-          {stages.map((st, idx) => {
-            const boxW = Math.floor(286 / stages.length) - 6
-            const gap = 8
-            const x = 10 + idx * (boxW + gap)
+          {stages.map(st => {
             const fill = OP_FILL[st.opKind] ?? '#f8fafc'
             return (
-              <g key={st.id}>
-                <rect x={x} y={8} width={boxW} height={36} rx={5} fill={fill} stroke={profile.accent} strokeWidth={1.15} />
-                <text x={x + boxW / 2} y={24} textAnchor="middle" fontSize={7.8} fontWeight={700} fill="#0f172a">
-                  {st.label.slice(0, 12)}
-                </text>
-                <text x={x + boxW / 2} y={36} textAnchor="middle" fontSize={6.8} fontWeight={600} fill="#475569">
-                  {st.badge.slice(0, 10)}
-                </text>
-                {idx < stages.length - 1 && (
-                  <line x1={x + boxW + 1} y1={26} x2={x + boxW + gap - 1} y2={26} stroke={profile.accent} strokeWidth={1.2} />
-                )}
-              </g>
+              <div
+                key={st.id}
+                role="listitem"
+                title={`${st.label} (${st.badge})`}
+                style={{
+                  flex: compact ? '1 1 82px' : '1 1 92px',
+                  minWidth: 0,
+                  padding: '4px 6px',
+                  borderRadius: 5,
+                  background: fill,
+                  border: `1px solid ${profile.accent}66`,
+                  textAlign: 'center',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  justifyContent: 'center',
+                  gap: 2,
+                }}
+              >
+                <span style={{ fontSize: 10, fontWeight: 700, color: '#0f172a', lineHeight: 1.2, overflowWrap: 'anywhere' }}>
+                  {st.label}
+                </span>
+                <span style={{ fontSize: 8.5, fontWeight: 600, fontFamily: 'ui-monospace, Menlo, monospace', color: '#475569', lineHeight: 1.15, overflowWrap: 'anywhere' }}>
+                  {st.badge}
+                </span>
+              </div>
             )
           })}
-        </svg>
+        </div>
       )}
 
       {!compact && (
@@ -123,12 +133,6 @@ export const SubfamilyRepresentation: React.FC<SubfamilyRepresentationProps> = (
           {traits.tensorConventions.length > 0 && (
             <div style={{ marginTop: 4, fontSize: 10.5, color: '#64748b' }}>
               <strong>Tensor keys:</strong> <code>{traits.tensorConventions.join(', ')}</code>
-            </div>
-          )}
-          {modularArchs.length > 0 && (
-            <div style={{ marginTop: 4, fontSize: 10.5, color: '#475569' }}>
-              <strong>Modular Tier 3:</strong> {modularArchs.length} architecture{modularArchs.length === 1 ? '' : 's'}
-              {modularRepoCount > 0 ? ` covering ${modularRepoCount} verified HF checkpoints` : ''}
             </div>
           )}
         </div>

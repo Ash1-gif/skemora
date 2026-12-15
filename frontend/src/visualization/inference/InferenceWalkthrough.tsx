@@ -18,6 +18,12 @@ import { FamilyRepresentation } from '../diagram/FamilyRepresentation'
 import { SubfamilyRepresentation } from '../diagram/SubfamilyRepresentation'
 import { narrateStage, type StageNarration } from '../diagram/scene3dNarration'
 import type { CompiledModelScene } from '../../modular'
+import {
+  buildDataProbe,
+  directFlowTimeline,
+  type DataProbeTransition,
+  type DirectedFlowStage,
+} from '../../modular/choreography'
 import TourStepVisual from './TourStepVisual'
 import './inference.css'
 
@@ -164,6 +170,7 @@ function StepCard({
   stage,
   narration,
   evidence,
+  probeTransition,
   tokens,
   index,
   total,
@@ -174,12 +181,14 @@ function StepCard({
   stage: FlowStage
   narration: StageNarration
   evidence: WalkthroughStep | null
+  probeTransition?: DataProbeTransition | null
   tokens: Array<{ text: string; tokenId: number }>
   index: number
   total: number
   playing: boolean
   speed: number
 }) {
+  const directedStage = stage as DirectedFlowStage
   const attn = spec.attention ?? null
   const dims = {
     H: stage.id.startsWith('vision') || stage.id === 'patch_embed' ? (spec.vision?.hidden_size ?? spec.hidden_size) : spec.hidden_size,
@@ -199,11 +208,24 @@ function StepCard({
           <TourStepVisual stage={stage} tokens={tokens} dims={dims} playing={playing} speed={speed} />
         </div>
         <div className="sc-text">
-          <span className="sc-eyebrow">
-            {narration.chapter} · step {index + 1} of {total}
-          </span>
+          <div className="sc-eyebrow-row">
+            <span className="sc-eyebrow">
+              {narration.chapter} · step {index + 1} of {total}
+            </span>
+            {directedStage.isSignatureInnovation && (
+              <span className="sc-innovation-badge">
+                {directedStage.signatureLabel || 'Key Innovation'}
+              </span>
+            )}
+          </div>
           <h3 id="tour-step-title">{narration.headline}</h3>
           <div className="sc-kicker">{stage.title}</div>
+          {probeTransition && (
+            <div className="sc-probe-pill" title={probeTransition.summary}>
+              <span className="sc-probe-k">Tensor</span>
+              <code>{probeTransition.inShape} -&gt; {probeTransition.outShape}</code>
+            </div>
+          )}
           {narration.body.map((para, i) => (
             <p key={i}>{para}</p>
           ))}
@@ -327,7 +349,7 @@ export default function InferenceWalkthrough({
         imagePreset: localImage,
       }
       if (scene) return scene.buildFlowTimeline(opts)
-      return buildFlowTimeline(spec, tree, layout, opts)
+      return directFlowTimeline(buildFlowTimeline(spec, tree, layout, opts), spec)
     } catch {
       return []
     }
@@ -374,6 +396,22 @@ export default function InferenceWalkthrough({
   const total = timeline.length
   const current = Math.min(idx, Math.max(0, total - 1))
   const stage = timeline[current]
+  const dataProbe = useMemo(() => {
+    if (!spec || timeline.length === 0) return null
+    return (
+      scene?.buildDataProbe({
+        prompt: localPrompt || DEFAULT_FLOW_PROMPT,
+        preset,
+        selectedLayer,
+        selectedVisionLayer,
+        imagePreset: localImage,
+      }) ?? buildDataProbe(spec, timeline)
+    )
+  }, [scene, spec, timeline, localPrompt, preset, selectedLayer, selectedVisionLayer, localImage])
+  const activeProbeTransition = useMemo(() => {
+    if (!dataProbe || !stage) return null
+    return dataProbe.transitions.find(t => t.stageId === stage.id) ?? null
+  }, [dataProbe, stage])
 
   useEffect(() => {
     setIdx(i => Math.min(i, Math.max(0, total - 1)))
@@ -469,14 +507,14 @@ export default function InferenceWalkthrough({
             </p>
           </div>
           <div className="inference-header-actions">
-            {spec && !(!spec.customArch?.isCustomCurated && (spec.modality === 'structural' || Boolean(spec.subfamilyGraph))) && (
+            {spec && (
               <button
                 type="button"
                 className="btn-report-error"
                 onClick={() => setShowRequestModal(true)}
-                title="Report an error or incorrectness in this custom live explanation"
+                title="Report an error, inaccuracy, or correction for this model"
               >
-                Report Error / Incorrectness
+                Report Error
               </button>
             )}
             <div className="inference-tabs" role="tablist" aria-label="Tour view">
@@ -507,21 +545,6 @@ export default function InferenceWalkthrough({
             </button>
           </div>
         </header>
-
-        {spec && !spec.customArch?.isCustomCurated && (spec.modality === 'structural' || Boolean(spec.subfamilyGraph)) && (
-          <div className="inference-autodiscovery-bar" role="note">
-            <span>
-              <strong>Structural Auto-Discovery:</strong> This live explanation is auto-generated from config &amp; SafeTensors rather than custom-authored and may contain minor errors.
-            </span>
-            <button
-              type="button"
-              className="btn-request-custom"
-              onClick={() => setShowRequestModal(true)}
-            >
-              Request Custom Live Explanation
-            </button>
-          </div>
-        )}
 
         {total > 0 && (
           <div className="inference-nav-bar tour-transport" role="region" aria-label="Tour playback">
@@ -637,6 +660,7 @@ export default function InferenceWalkthrough({
                   stage={stage}
                   narration={narrations[current]}
                   evidence={evidence.get(current) ?? null}
+                  probeTransition={activeProbeTransition}
                   tokens={tokens.map(tk => ({ text: tk.text, tokenId: tk.tokenId }))}
                   index={current}
                   total={total}
@@ -684,12 +708,8 @@ export default function InferenceWalkthrough({
         onClose={() => setShowRequestModal(false)}
         modelId={spec?.name ?? 'Unknown model'}
         spec={spec}
-        mode={spec && !spec.customArch?.isCustomCurated && (spec.modality === 'structural' || Boolean(spec.subfamilyGraph)) ? 'request' : 'report'}
-        initialScope={
-          spec && !spec.customArch?.isCustomCurated && (spec.modality === 'structural' || Boolean(spec.subfamilyGraph))
-            ? 'Custom Watch Live Explanation'
-            : 'Incorrect Watch Live Explanation'
-        }
+        mode="report"
+        initialScope="Incorrect Watch Live Explanation"
       />
     </dialog>
   )

@@ -110,26 +110,27 @@ export default function CustomModelRequestModal({
   if (!open) return null
 
   const subfamily = spec?.domainClassification?.subfamilyId || spec?.subfamilyGraph?.subfamilyId || spec?.modality || 'custom'
-  const domainLabel = spec?.domainClassification?.domainLabel || spec?.subfamilyGraph?.domainLabel || (isReport ? 'Custom-Made Template' : 'Structural SafeTensors')
+  const domainLabel = spec?.domainClassification?.domainLabel || spec?.subfamilyGraph?.domainLabel || 'Model Architecture'
   const archName = spec?.architecture || spec?.structural?.pipelineClass || spec?.model_type || 'Unknown'
   const scopeList = selectedScopes.size > 0 ? Array.from(selectedScopes) : [resolvedInitial]
 
   const unavailableReason = errorMessage?.trim() || 'Architecture Unavailable — configuration could not be parsed.'
 
   const issueTitle = isReport
-    ? `[Bug / Inaccuracy]: ${modelId} (${archName})`
+    ? `[Bug / Correction]: ${modelId} (${archName})`
     : isSubfamily
       ? `[Request for a Subfamily]: ${modelId}`
       : `[Custom Model Request]: ${modelId} (${subfamily})`
   const issueBody = isReport
     ? [
-        '## Custom Model Inaccuracy / Error Report',
+        '## Model Error Report & Requested Correction',
         `- **Model ID:** \`${modelId}\``,
         `- **Modality / Architecture:** \`${spec?.modality ?? 'unknown'}\` / \`${archName}\``,
+        `- **Domain / Subfamily:** \`${domainLabel}\` / \`${subfamily}\``,
         `- **Affected Areas:** ${scopeList.map(s => `\`${s}\``).join(', ')}`,
         '',
-        '## What Looks Incorrect',
-        notes.trim() || '_Reported an inaccuracy in the custom model visualization, specs, or live explanation._',
+        '## What Looks Incorrect & Suggested Correction',
+        notes.trim() || '_Reported an inaccuracy or improvement for the visualization, specs, or live explanation._',
       ].join('\n')
     : isSubfamily
       ? [
@@ -209,10 +210,10 @@ export default function CustomModelRequestModal({
             </h3>
             <p className="custom-request-subtitle">
               {isReport
-                ? 'Flag an incorrect parameter, tensor shape, diagram connection, or live explanation step on this custom model.'
+                ? 'Report an incorrect parameter, tensor shape, 2D/3D diagram connection, or live explanation step, or suggest a correction.'
                 : isSubfamily
                   ? 'Request architecture or subfamily support for a repository that could not be parsed automatically.'
-                  : 'This view uses structural auto-discovery from model metadata and SafeTensors.'}
+                  : 'Submit feedback for model metadata and SafeTensors.'}
             </p>
           </div>
           <button
@@ -229,17 +230,17 @@ export default function CustomModelRequestModal({
           <div className="custom-request-notice-box">
             <strong>
               {isReport
-                ? 'Help verify this custom-made model:'
+                ? 'Report an error or request a correction:'
                 : isSubfamily
                   ? 'Why this architecture is currently unavailable:'
-                  : 'Why auto-discovered diagrams may have minor errors:'}
+                  : 'Model feedback:'}
             </strong>
             <p>
               {isReport
-                ? `This model uses a custom-authored architecture template (\`${archName}\`). Any discrepancy you spot in tensor shapes, layer parameters, 2D/3D topology, or Watch Live Explanation steps helps maintainers fix it rapidly.`
+                ? `Spotted an issue in \`${archName}\` (\`${subfamily}\`)? Describe any discrepancy in tensor shapes, layer parameters, 2D/3D topology, or Watch Live Explanation steps so maintainers can correct it.`
                 : isSubfamily
                   ? `${unavailableReason} Submitting this opens the GitHub "Request for a Subfamily" template with the repository ID and diagnostic details pre-filled.`
-                  : `For newly supported or non-standard Hugging Face checkpoints, LLMViz Studio generates 2D/3D blocks and Watch Live Explanation steps automatically using subfamily templates (\`${subfamily}\`) and SafeTensors shapes. Requesting a custom implementation lets maintainers hand-verify every formula, tensor connection, 3D mesh flow, and narration step.`}
+                  : `Submit requested improvements for \`${subfamily}\`.`}
             </p>
           </div>
 

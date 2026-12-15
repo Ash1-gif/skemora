@@ -178,6 +178,25 @@ describe('Step 5: Name-Agnostic Day-0 Shape Algebra, Declarative Grammar & DataP
     const scene = compileModelScene(ev)
     expect(scene.archSpec.side_branches?.some(b => b.id === 'mtp_head')).toBe(true)
 
+    for (const preset of [1, 2, 3] as const) {
+      const state: WorkspaceState = {
+        preset,
+        expandedIds: new Set(),
+        collapsedIds: new Set(),
+        selectedLayer: 3,
+        selectedNodeId: 'branch_mtp_head',
+        focusedNodeId: null,
+      }
+      const layout = scene.computeLayout(state)
+      assertNoBranchOverlap(layout, 'branch_mtp_head')
+      const brNode = layout.allNodes.get('branch_mtp_head')
+      expect(brNode, `preset ${preset} missing branch_mtp_head node`).toBeDefined()
+      expect(brNode!.width).toBeGreaterThanOrEqual(270)
+      const interactiveSvg = scene.renderSvg(state, true)
+      expect(interactiveSvg).toContain('data-node-id="branch_mtp_head"')
+      expect(interactiveSvg).toContain('MTP Lookahead Head (D=1)')
+    }
+
     const modes = scene.exportAll4Modes({ selectedLayer: 3, preset: 2 })
     for (const [modeName, res] of Object.entries(modes)) {
       assertNoBranchOverlap(res.layout, 'branch_mtp_head')

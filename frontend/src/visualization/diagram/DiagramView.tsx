@@ -116,7 +116,7 @@ function formatModalityLabel(modality?: ArchSpec['modality']): string {
   if (modality === 'vlm') return 'Vision-Language (VLM)'
   if (modality === 'encoder_only') return 'Encoder-Only'
   if (modality === 'encoder_decoder') return 'Encoder-Decoder'
-  if (modality === 'structural') return 'Structural Auto-Discovery'
+  if (modality === 'structural') return 'Structural Architecture'
   return 'LLM'
 }
 
@@ -1137,15 +1137,15 @@ export default function DiagramView({ model }: { model: string }) {
   const badgeInfo =
     spec.modality === 'structural'
       ? verificationStatus === 'verified'
-        ? { cls: 'is-verified', label: 'SafeTensors Structural' }
+        ? { cls: 'is-verified', label: 'SafeTensors Verified' }
         : verificationStatus === 'partial'
           ? {
               cls: 'is-partial',
               label: inventoryCoverage
-                ? `Structural Partial (${inventoryCoverage.shardsInspected}/${inventoryCoverage.shardsInspected + inventoryCoverage.shardsNotInspected})`
-                : 'Structural Partial',
+                ? `Partial Shards (${inventoryCoverage.shardsInspected}/${inventoryCoverage.shardsInspected + inventoryCoverage.shardsNotInspected})`
+                : 'Partial Shards',
             }
-          : { cls: 'is-config', label: 'Structural Auto-Discovery' }
+          : { cls: 'is-config', label: 'Config Estimate' }
       : verificationStatus === 'verified'
         ? { cls: 'is-verified', label: 'SafeTensors Verified' }
         : verificationStatus === 'mismatch'
@@ -1166,10 +1166,6 @@ export default function DiagramView({ model }: { model: string }) {
   const textLayersCount = isPureVision || isStructural ? 0 : spec.num_layers
 
   const domainMeta = spec.domainClassification
-  const isAutoDiscovered = Boolean(
-    !spec.customArch?.isCustomCurated &&
-    (spec.modality === 'structural' || Boolean(spec.subfamilyGraph))
-  )
   const effectiveModalityDisplay =
     spec.subfamilyGraph && domainMeta
       ? (spec.customArch?.paperOrFamily ?? domainMeta.subfamilyLabel)
@@ -1622,12 +1618,12 @@ export default function DiagramView({ model }: { model: string }) {
 
         {/* Right: Viewport Controls, Compare, Share & Export Menu */}
         <div className="toolbar-right-group">
-          {spec && !isAutoDiscovered && (
+          {spec && (
             <button
               type="button"
               className="toolbar-btn btn-report-error"
               onClick={() => setShowCustomRequestModal(true)}
-              title="Report an error or incorrectness in this custom model"
+              title="Report an error, inaccuracy, or correction for this model"
             >
               Report Error
             </button>
@@ -1809,24 +1805,7 @@ export default function DiagramView({ model }: { model: string }) {
         </div>
       )}
 
-      {/* Auto-Discovery Notice + Custom Model / Explanation Request */}
-      {spec && isAutoDiscovered && (
-        <div className="autodiscovery-notice-bar" role="note">
-          <div className="autodiscovery-notice-text">
-            <span className="autodiscovery-pill">Structural Auto-Discovery</span>
-            <span>
-              Diagrams and live explanation for this model are generated structurally from config &amp; SafeTensors rather than a custom template, and may contain approximations.
-            </span>
-          </div>
-          <button
-            type="button"
-            className="btn-request-custom"
-            onClick={() => setShowCustomRequestModal(true)}
-          >
-            Request Custom 3D / Live Explanation
-          </button>
-        </div>
-      )}
+      {/* Export Banner */}
 
       {/* Main Stage & Canvas */}
       <div className="diagram-canvas-row">
@@ -2104,40 +2083,6 @@ export default function DiagramView({ model }: { model: string }) {
                     <FamilyRepresentation family={domainMeta.domainFamily} activeSubfamilyId={domainMeta.subfamilyId} />
                     <SubfamilyRepresentation subfamilyId={domainMeta.subfamilyId} classification={domainMeta} />
                   </>
-                )}
-                {spec.customArch && (
-                  <section
-                    className="custom-arch-card"
-                    style={{
-                      background: '#ffffff',
-                      border: '1px solid #cbd5e1',
-                      borderLeft: '3.5px solid #0f766e',
-                      borderRadius: 8,
-                      padding: '10px 12px',
-                      marginTop: 8,
-                    }}
-                    aria-label={`Custom Architecture: ${spec.customArch.displayName}`}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                      <span style={{ fontSize: 11, fontWeight: 700, color: '#0f766e', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                        Tier 3 · Custom Architecture
-                      </span>
-                      <span style={{ fontSize: 10, fontFamily: 'ui-monospace, Menlo, monospace', color: '#475569' }}>
-                        {spec.customArch.archKey}
-                      </span>
-                    </div>
-                    <div style={{ fontSize: 12.5, fontWeight: 700, color: '#0f172a', marginBottom: 3 }}>
-                      {spec.customArch.displayName}
-                    </div>
-                    <div style={{ fontSize: 11, color: '#334155', lineHeight: 1.4, marginBottom: 4 }}>
-                      {spec.customArch.architectureSummary}
-                    </div>
-                    <ul style={{ margin: '2px 0 0 16px', padding: 0, fontSize: 10.5, color: '#475569' }}>
-                      {spec.customArch.distinctiveMechanisms.map(m => (
-                        <li key={m}>{m}</li>
-                      ))}
-                    </ul>
-                  </section>
                 )}
                 <p className="note">
                   Click any module directly in the diagram to inspect its internal operations and SafeTensors weights.
@@ -2553,14 +2498,8 @@ export default function DiagramView({ model }: { model: string }) {
         onClose={() => setShowCustomRequestModal(false)}
         modelId={model}
         spec={spec}
-        mode={isAutoDiscovered ? 'request' : 'report'}
-        initialScope={
-          isAutoDiscovered
-            ? 'Custom Watch Live Explanation'
-            : spatial
-              ? 'Incorrect 3D View'
-              : 'Incorrect 2D Diagram'
-        }
+        mode="report"
+        initialScope={spatial ? 'Incorrect 3D View' : 'Incorrect 2D Diagram'}
       />
     </div>
   )

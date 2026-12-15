@@ -265,10 +265,10 @@ export function getWalkthroughSteps(
       .slice(0, 6)
       .map(c => `${c.name} (${c.tensorCount} tensors)`)
       .join(', ')
-    const sourceTitle = st.pipelineClass || (st.sourceKind === 'hf_diffusers' ? 'Diffusers Pipeline' : st.sourceKind === 'local_safetensors' ? 'Local SafeTensors' : 'SafeTensors Auto-Discovery')
+    const sourceTitle = st.pipelineClass || (st.sourceKind === 'hf_diffusers' ? 'Diffusers Pipeline' : st.sourceKind === 'local_safetensors' ? 'Local SafeTensors' : 'SafeTensors Architecture')
     steps.push({
       id: 'tour_structural_overview',
-      phase: st.sourceKind === 'hf_diffusers' ? 'Diffusers Pipeline' : 'Structural Auto-Discovery',
+      phase: st.sourceKind === 'hf_diffusers' ? 'Diffusers Pipeline' : 'Structural Architecture',
       title: `${sourceTitle} (${st.componentNames.length} component${st.componentNames.length === 1 ? '' : 's'})`,
       nodeId: nodes[0]?.id,
       component: 'io',
@@ -279,7 +279,7 @@ export function getWalkthroughSteps(
       pills: [
         { label: `${st.componentNames.length} components`, role: 'dim' },
         { label: `${st.tensorCount.toLocaleString()} tensors`, role: 'weights' },
-        { label: 'SafeTensors Auto-Discovery', role: 'aggregate' },
+        { label: 'SafeTensors Verified', role: 'aggregate' },
       ],
       tensors: [],
       flopsPerToken: null,

@@ -2026,8 +2026,8 @@ export function mountDeclarativeSideBranches(
     if (allNodes.has(branchId)) continue
 
     const anchor = pickAnchor(br.attachTo)
-    const w = 248
-    const h = 70
+    const w = 276
+    const h = 78
     const targetY = Math.max(96, Math.round(anchor.y + anchor.height / 2 - h / 2))
 
     // Find a right-side X lane that clears every existing node and magnified inset in this Y band

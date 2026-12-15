@@ -643,7 +643,26 @@
 }
 .tsv-svg { width: 100%; height: auto; max-height: 340px; display: block; font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif; }
 .sc-text { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-top: 2px; }
+.sc-eyebrow-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .sc-eyebrow { font-size: 10.5px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: light-dark(#0f766e, #90dfd9); }
+.sc-innovation-badge {
+  display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+  font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+  background: light-dark(#e6f4f1, #19453e); color: light-dark(#0f766e, #90dfd9);
+  border: 1px solid light-dark(#99d5cc, #2a6e63);
+}
+.sc-probe-pill {
+  display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; align-self: flex-start;
+  padding: 4px 10px; border-radius: 8px;
+  background: light-dark(#f4f7fa, #192634); border: 1px solid light-dark(#cbd5e1, #32465a);
+}
+.sc-probe-k {
+  font-size: 10px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase;
+  color: var(--text-subtle, #64748b);
+}
+.sc-probe-pill code {
+  font: 600 11.5px ui-monospace, Menlo, monospace; color: var(--text-main, #0f172a);
+}
 .sc-text h3 { font-size: 22px; line-height: 1.22; letter-spacing: -0.015em; color: var(--text-main, #0f172a); }
 .sc-kicker { font-size: 12.5px; font-weight: 700; color: var(--text-subtle, #64748b); }
 .sc-text p { font-size: 13.5px; line-height: 1.6; color: var(--text-muted, #334155); }

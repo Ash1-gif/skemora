@@ -782,6 +782,37 @@ function renderNode(
     })
   }
 
+  const renderWrappedSublabel = (
+    textCenterX: number,
+    availW: number,
+    baseY: number,
+    baseSubSize: number,
+    topBoundY: number,
+    titleBotY: number,
+    titleBaseSize: number
+  ) => {
+    if (!pillSub) return
+    const singleSubSize = fitFontSize(pillSub, availW, baseSubSize, false)
+    if (singleSubSize >= 9.2 || n.height < 64) {
+      renderWrappedTitle(textCenterX, availW, topBoundY, titleBotY, titleBaseSize)
+      const subSize = Math.max(8, Math.min(baseSubSize, singleSubSize))
+      g.text(textCenterX, baseY, pillSub, subSize, subTextCls, 'middle', 500)
+      return
+    }
+    const subLines = wrapLinesToWidth(pillSub, availW, 9.5, 2, false)
+    const fittedSubSize = Math.max(
+      8,
+      Math.min(9.5, ...subLines.map(l => fitFontSize(l, availW, 9.5, false)))
+    )
+    const adjustedTitleBot = Math.max(topBoundY + 18, n.y + n.height * 0.52)
+    renderWrappedTitle(textCenterX, availW, topBoundY, adjustedTitleBot, Math.min(titleBaseSize, 15))
+    const subLh = fittedSubSize * 1.2
+    const subStartY = n.y + n.height * 0.68 + (subLines.length === 1 ? 6 : 0)
+    subLines.forEach((line, idx) => {
+      g.text(textCenterX, subStartY + idx * subLh, line, fittedSubSize, subTextCls, 'middle', 500)
+    })
+  }
+
   if (n.isExpanded) {
     const tagW = 68
     const tagX = n.rightX - tagW - 10
@@ -791,12 +822,10 @@ function renderNode(
     const availW = Math.max(80, textRight - textLeft)
     const textCx = (textLeft + textRight) / 2
     const titleBot = showSub && pillSub ? n.y + n.height * 0.64 : n.y + n.height - 8
-    renderWrappedTitle(textCx, availW, n.y + 8, titleBot, ideal)
-
     if (showSub && pillSub) {
-      const subAvailW = Math.max(80, availW)
-      const subSize = Math.max(9.5, Math.min(11, fitFontSize(pillSub, subAvailW, 11, false)))
-      g.text(textCx, n.y + n.height * 0.82, pillSub, subSize, subTextCls, 'middle', 500)
+      renderWrappedSublabel(textCx, Math.max(80, availW), n.y + n.height * 0.82, 11, n.y + 8, titleBot, ideal)
+    } else {
+      renderWrappedTitle(textCx, availW, n.y + 8, titleBot, ideal)
     }
 
     g.rect(tagX, n.y + (n.height - 20) / 2, tagW, 20, 5, 'pill')
@@ -809,9 +838,15 @@ function renderNode(
     const textRight = n.is_expandable && isInteractive ? n.rightX - 34 : n.rightX - 16
     const availW = Math.max(80, textRight - textLeft)
     const textCx = (textLeft + textRight) / 2
-    renderWrappedTitle(textCx, availW, n.y + 8, n.y + n.height * 0.64, n.height < 58 ? 14 : 16)
-    const subSize = Math.max(9.5, Math.min(11, fitFontSize(pillSub, availW, 11, false)))
-    g.text(textCx, n.y + n.height * 0.82, pillSub, subSize, subTextCls, 'middle', 500)
+    renderWrappedSublabel(
+      textCx,
+      availW,
+      n.y + n.height * 0.82,
+      11,
+      n.y + 8,
+      n.y + n.height * 0.64,
+      n.height < 58 ? 14 : 16
+    )
     if (n.is_expandable && isInteractive) {
       g.text(n.rightX - 16, n.y + 20, '+', 15, plusCls, 'middle', 700)
     }

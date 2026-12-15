@@ -541,6 +541,52 @@ describe('TensorVolume & InferenceWalkthrough UI', () => {
     expect(body.querySelector('.sc-card')).not.toBeNull()
     expect(body.querySelector('.sc-visual svg')).not.toBeNull()
     expect(body.querySelector('.sc-eyebrow')!.textContent).toMatch(/step 2 of/i)
+    expect(body.querySelector('.sc-probe-pill')?.textContent).toContain('->')
+    expect(topZone.querySelector('.btn-report-error')).not.toBeNull()
+    expect(topZone.querySelector('.inference-autodiscovery-bar')).toBeNull()
+
+    // Signature innovation badge renders cleanly when stage marks isSignatureInnovation
+    const mlaSpec = parseConfig(
+      {
+        model_type: 'deepseek_v3',
+        hidden_size: 2048,
+        num_hidden_layers: 4,
+        num_attention_heads: 16,
+        num_key_value_heads: 16,
+        intermediate_size: 5632,
+        q_lora_rank: 512,
+        kv_lora_rank: 256,
+        qk_nope_head_dim: 64,
+        qk_rope_head_dim: 32,
+        v_head_dim: 64,
+        n_routed_experts: 16,
+        num_experts_per_tok: 2,
+        n_shared_experts: 1,
+        moe_intermediate_size: 1408,
+        shared_expert_intermediate_size: 2816,
+        first_k_dense_replace: 1,
+        vocab_size: 129280,
+      },
+      'deepseek-ai/DeepSeek-V3',
+    )
+    const mlaTree = buildSemanticTree(mlaSpec, [])
+    await act(async () => {
+      root.render(createElement(InferenceWalkthrough, { onClose, spec: mlaSpec, tree: mlaTree, preset: 3 }))
+    })
+    const mlaNextBtn = dialog.querySelector('button[aria-label="Next step"]') as HTMLButtonElement
+    let foundInnovationBadge = false
+    for (let i = 0; i < 12; i++) {
+      const badge = body.querySelector('.sc-innovation-badge')
+      if (badge && badge.textContent?.trim()) {
+        foundInnovationBadge = true
+        break
+      }
+      if (mlaNextBtn.disabled) break
+      await act(async () => {
+        mlaNextBtn.click()
+      })
+    }
+    expect(foundInnovationBadge).toBe(true)
 
     await act(async () => {
       playBtn.click()

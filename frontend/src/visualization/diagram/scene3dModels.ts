@@ -11,6 +11,7 @@ import { ATLAS_COLORS, STUDIO_BG, type AtlasArrow, type AtlasBlock } from './atl
  * ---------------------------------------------------------------------------------------------- */
 
 export * from './atlas/core'
+export * from './atlas/headIsolation'
 export { buildModelAtlas } from './atlas/buildAtlas'
 export {
   listPlugins,

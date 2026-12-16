@@ -35,6 +35,7 @@ export interface LayerCfg {
   indexBudget?: number | null
   skipRope?: boolean
   headsShown: number
+  headWindowStart: number
   hasAttention: boolean
   mla: boolean
   /** How the sub-layers are wired: pre/post/sandwich norm all run sequentially; some models run attention and MLP in parallel. */
@@ -96,6 +97,14 @@ export function textLayerCfg(spec: ArchSpec, T: number, layer: number, opts: Atl
   const act = (cfgOverride?.ffn.activation ?? spec.activation ?? 'silu').toLowerCase()
   const gated = cfgOverride?.ffn.gated ?? spec.is_gated_mlp ?? (act.includes('silu') || act.includes('swiglu') || act.includes('geglu') || act.includes('gelu_pytorch_tanh'))
   const delta = isSeq2SeqEnc ? null : deltaAt(spec, layer)
+  const prefix = isSeq2SeqEnc ? 'e' : 't'
+  const headPrefix = `${prefix}L${layer}_`
+  const effNh = delta?.valueHeads ?? nh
+  const hs = Math.min(effNh, opts.preset >= 3 ? 4 : 3)
+  const wantWindow =
+    opts.headWindowStart != null && (!opts.headWindowPrefix || opts.headWindowPrefix === headPrefix)
+      ? Math.max(0, Math.min(Math.max(0, effNh - hs), Math.floor(opts.headWindowStart)))
+      : 0
   const base: LayerCfg = {
     delta,
     table: isSeq2SeqEnc ? undefined : tableAt(spec, layer),
@@ -103,11 +112,11 @@ export function textLayerCfg(spec: ArchSpec, T: number, layer: number, opts: Atl
     gatedQuery: Boolean(!isSeq2SeqEnc && spec.delta && !delta),
     indexBudget: delta || isSeq2SeqEnc ? null : spec.delta?.indexBudget,
     stream: 'text',
-    prefix: isSeq2SeqEnc ? 'e' : 't',
+    prefix,
     sk: textStageKey,
     T,
     H,
-    nh: delta?.valueHeads ?? nh,
+    nh: effNh,
     nkv: delta?.keyHeads ?? nkv,
     dh: delta?.valueDim ?? dh,
     I: cfgOverride?.intermediateSize ?? (spec.intermediate_size || H * 4),
@@ -133,7 +142,8 @@ export function textLayerCfg(spec: ArchSpec, T: number, layer: number, opts: Atl
     qkNorm: !delta && Boolean(attn?.qk_norm),
     skipRope: isSeq2SeqEnc || spec.rope_layers?.[layer] === false,
     rope: usesRope(spec, layer) ? (spec.fusion?.mrope_section ? 'mrope' : 'rope') : 'none',
-    headsShown: Math.min(nh, opts.preset >= 3 ? 4 : 3),
+    headsShown: hs,
+    headWindowStart: wantWindow,
     hasAttention: !delta && Boolean(attn) && nh > 0,
     mla: false,
     topology: 'sequential',
@@ -175,6 +185,10 @@ export function visionLayerCfg(spec: ArchSpec, T: number, opts: AtlasOptions, la
     qkNorm: Boolean(v.attention?.qk_norm),
     rope: v.positional === 'rope_2d' ? 'rope_2d' : 'none',
     headsShown: Math.min(nh, opts.preset >= 3 ? 4 : 3),
+    headWindowStart:
+      opts.headWindowStart != null && (!opts.headWindowPrefix || opts.headWindowPrefix === `vL${layer}_`)
+        ? Math.max(0, Math.min(Math.max(0, nh - Math.min(nh, opts.preset >= 3 ? 4 : 3)), Math.floor(opts.headWindowStart)))
+        : 0,
     hasAttention: true,
     mla: false,
     topology: 'sequential',

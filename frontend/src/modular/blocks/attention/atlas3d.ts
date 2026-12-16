@@ -16,21 +16,38 @@ export function buildSoftmaxAttention3D(ctx: LayerCtx, ln1: AtlasBlock, top: num
   const yA = y
   const hs = cfg.headsShown
   const groupSize = Math.max(1, Math.round(cfg.nh / cfg.nkv))
+  const headOffset = Math.max(0, Math.min(Math.max(0, cfg.nh - hs), cfg.headWindowStart ?? 0))
 
-  for (let h = hs - 1; h >= 0; h--) {
+  const ownerSlotByGroup = new Map<number, number>()
+  for (let slot = 0; slot < hs; slot++) {
+    const logicalH = headOffset + slot
+    const group = cfg.nkv === cfg.nh ? logicalH : Math.floor(logicalH / groupSize)
+    if (!ownerSlotByGroup.has(group)) ownerSlotByGroup.set(group, slot)
+  }
+
+  for (let slot = hs - 1; slot >= 0; slot--) {
+    const logicalH = headOffset + slot
     const ox = 0
-    const oz = -h * 4.2
+    const oz = -slot * 4.2
     const oy = 0
-    const hp = `${p}h${h}_`
-    const group = Math.floor(h / groupSize)
-    const ownsKv = cfg.nkv === cfg.nh || h % groupSize === 0
+    const hp = `${p}h${slot}_`
+    const group = cfg.nkv === cfg.nh ? logicalH : Math.floor(logicalH / groupSize)
+    const ownerSlot = ownerSlotByGroup.get(group) ?? slot
+    const ownerLogicalH = headOffset + ownerSlot
+    const ownsKv = cfg.nkv === cfg.nh || slot === ownerSlot
     const stagesQkv = [sk('qkv_proj'), sk('attention')]
+    const headFields = {
+      headIndex: logicalH,
+      kvGroup: group,
+      kvOwnerHead: ownerLogicalH,
+      headPrefix: p,
+    }
 
     const mkW = (key: string, name: string, row: number) =>
       b.mk({
         id: `${hp}w${key}`,
         name,
-        desc: `Learned projection that turns each ${H.toLocaleString('en-US')}-dim token vector into a ${cfg.dh}-dim ${key.toUpperCase()} vector for head ${h}.`,
+        desc: `Learned projection that turns each ${H.toLocaleString('en-US')}-dim token vector into a ${cfg.dh}-dim ${key.toUpperCase()} vector for head ${logicalH}.`,
         role: 'weight',
         right: wR + ox,
         w: fH,
@@ -43,14 +60,16 @@ export function buildSoftmaxAttention3D(ctx: LayerCtx, ln1: AtlasBlock, top: num
         dimY: `d_head = ${cfg.dh}`,
         stream,
         layer,
-        label: h === 0 ? name : null,
+        label: slot === 0 ? name : null,
+        ...headFields,
+        ...(key === 'k' || key === 'v' ? { isKvTensor: true } : {}),
       })
 
     const mkV = (key: string, name: string, row: number, extra: string) =>
       b.mk({
         id: `${hp}${key}`,
         name,
-        desc: `${name} for head ${h}: one ${cfg.dh}-dim vector per token. ${extra}`,
+        desc: `${name} for head ${logicalH}: one ${cfg.dh}-dim vector per token. ${extra}`,
         role: 'act',
         right: vecR + ox,
         w: WT,
@@ -64,7 +83,9 @@ export function buildSoftmaxAttention3D(ctx: LayerCtx, ln1: AtlasBlock, top: num
         tokenAxis: 'x',
         stream,
         layer,
-        label: h === 0 ? name : null,
+        label: slot === 0 ? name : null,
+        ...headFields,
+        ...(key === 'k' || key === 'v' ? { isKvTensor: true } : {}),
       })
 
     const wq = mkW('q', 'W_Q', 0)
@@ -92,6 +113,28 @@ export function buildSoftmaxAttention3D(ctx: LayerCtx, ln1: AtlasBlock, top: num
       k.ghost = true
       v.ghost = true
       b.flow(sk('qkv_proj'), 'focus', [], [k.id, v.id])
+      b.conduit({
+        id: `${hp}gqa_k`,
+        fromBlockId: `${p}h${ownerSlot}_k`,
+        toBlockId: k.id,
+        color: '#4f46e5',
+        width: 0.16,
+        headPrefix: p,
+        kvGroup: group,
+        headIndex: logicalH,
+        stages: [sk('qkv_proj'), sk('attn_scores_softmax'), sk('attention')],
+      })
+      b.conduit({
+        id: `${hp}gqa_v`,
+        fromBlockId: `${p}h${ownerSlot}_v`,
+        toBlockId: v.id,
+        color: '#0f766e',
+        width: 0.16,
+        headPrefix: p,
+        kvGroup: group,
+        headIndex: logicalH,
+        stages: [sk('qkv_proj'), sk('attn_context'), sk('attention')],
+      })
     }
 
     b.flow(sk('qkv_proj'), 'matmul', pairs)
@@ -102,7 +145,7 @@ export function buildSoftmaxAttention3D(ctx: LayerCtx, ln1: AtlasBlock, top: num
     const scores = b.mk({
       id: `${hp}scores`,
       name: cfg.indexBudget ? 'Indexed scores (causal envelope)' : 'Q.K^T scores',
-      desc: `Head ${h}: every query token (row) is dot-producted with every key token (column), then divided by sqrt(${cfg.dh}). ${maskSentence(cfg.mask, cfg.slidingWindow)}`,
+      desc: `Head ${logicalH}: every query token (row) is dot-producted with every key token (column), then divided by sqrt(${cfg.dh}). ${maskSentence(cfg.mask, cfg.slidingWindow)}`,
       role: 'act',
       right: vecR + ox,
       w: WT,
@@ -118,13 +161,14 @@ export function buildSoftmaxAttention3D(ctx: LayerCtx, ln1: AtlasBlock, top: num
       maskParam: cfg.maskParam,
       stream,
       layer,
-      label: h === 0 ? 'Q.K^T' : null,
+      label: slot === 0 ? 'Q.K^T' : null,
+      ...headFields,
     })
 
     const probs = b.mk({
       id: `${hp}softmax`,
       name: 'Softmax',
-      desc: `Head ${h}: each row is exponentiated and normalized to sum to 1, giving how much each query attends to each key. Masked cells become exactly 0.`,
+      desc: `Head ${logicalH}: each row is exponentiated and normalized to sum to 1, giving how much each query attends to each key. Masked cells become exactly 0.`,
       role: 'agg',
       right: wR + ox,
       w: WT,
@@ -140,7 +184,8 @@ export function buildSoftmaxAttention3D(ctx: LayerCtx, ln1: AtlasBlock, top: num
       maskParam: cfg.maskParam,
       stream,
       layer,
-      label: h === 0 ? 'Softmax' : null,
+      label: slot === 0 ? 'Softmax' : null,
+      ...headFields,
     })
     b.flow(sk('attn_scores_softmax'), 'attn', [{ dst: scores.id, a: q.id, b: k.id }, { dst: probs.id, a: scores.id }])
 
@@ -148,7 +193,7 @@ export function buildSoftmaxAttention3D(ctx: LayerCtx, ln1: AtlasBlock, top: num
     const vout = b.mk({
       id: `${hp}vout`,
       name: 'Attn @ V',
-      desc: `Head ${h}: each token's output is the attention-weighted average of the V vectors of the tokens it may see.`,
+      desc: `Head ${logicalH}: each token's output is the attention-weighted average of the V vectors of the tokens it may see.`,
       role: 'act',
       right: vecR + ox,
       w: WT,
@@ -162,16 +207,17 @@ export function buildSoftmaxAttention3D(ctx: LayerCtx, ln1: AtlasBlock, top: num
       tokenAxis: 'x',
       stream,
       layer,
-      label: h === 0 ? 'Attn @ V' : null,
+      label: slot === 0 ? 'Attn @ V' : null,
+      ...headFields,
     })
     vouts.push(vout)
 
-    if (h > 0) {
+    if (slot > 0) {
       b.text({
         id: `${hp}tag`,
-        text: `Head ${h}`,
+        text: `Head ${logicalH}`,
         x: vecR - WT + ox,
-        y: yA + oy + 1.4 + h * 1.35,
+        y: yA + oy + 1.4 + slot * 1.35,
         z: oz + 0.5,
         size: 1.0,
         weight: 750,
@@ -185,10 +231,10 @@ export function buildSoftmaxAttention3D(ctx: LayerCtx, ln1: AtlasBlock, top: num
     for (const id of [q.id]) b.flow(sk('qkv_proj'), 'focus', [], [id])
     b.flow(stagesQkv[1], 'focus', [], [ln1.id])
 
-    if (h === 0) {
+    if (slot === 0) {
       b.text({
         id: `${hp}tag`,
-        text: `Head 0 of ${cfg.nh}`,
+        text: `Head ${logicalH} of ${cfg.nh}`,
         x: vecR - WT,
         y: yA + 1.4,
         z: oz + 0.5,
@@ -204,10 +250,13 @@ export function buildSoftmaxAttention3D(ctx: LayerCtx, ln1: AtlasBlock, top: num
       b.arrow(`${p}a_sm_out`, [wR - WT / 2, yAtt - WT - 0.2], [vecL - 0.3, yV - fDh / 2], AGG_COLOR, [sk('attn_context')], 0.9)
     }
 
-    if (h === hs - 1 && hs < cfg.nh) {
+    if (slot === hs - 1 && hs < cfg.nh) {
       b.text({
         id: `${p}more_heads`,
-        text: `+ ${cfg.nh - hs} more heads not drawn`,
+        text:
+          headOffset > 0
+            ? `Heads ${headOffset}..${headOffset + hs - 1} of ${cfg.nh}`
+            : `+ ${cfg.nh - hs} more heads not drawn`,
         x: wR - fH + ox,
         y: yA + oy + 1.6,
         z: oz,
@@ -219,6 +268,18 @@ export function buildSoftmaxAttention3D(ctx: LayerCtx, ln1: AtlasBlock, top: num
     }
     bandBottom = Math.min(bandBottom, yV - fDh)
   }
+
+  b.registerHeadScope({
+    prefix: p,
+    stream,
+    layer,
+    totalHeads: cfg.nh,
+    kvHeads: cfg.nkv,
+    groupSize,
+    windowStart: headOffset,
+    headsShown: hs,
+    isMla: cfg.mla,
+  })
 
   if (cfg.nkv < cfg.nh) {
     b.text({

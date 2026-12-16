@@ -10,6 +10,17 @@ import {
 } from '../../../engine/semantic/flowSimulation'
 import type { DetailPreset } from '../../../engine/semantic/types'
 import { buildModelAtlas, registerFlowAnimator, resolveFlowAnimator, type AtlasLayout } from '../scene3dModels'
+import {
+  computeHeadWindowStart,
+  doesBlockMatchIsolation,
+  doesConduitMatchIsolation,
+  filterPairsForIsolation,
+  formatHeadTooltipMeta,
+  formatSoftmaxCellDetail,
+  resolveActiveHeadScope,
+  resolveConcreteKvBlockId,
+  resolveHeadIsolation,
+} from './headIsolation'
 import { MASK } from './core'
 import { listPlugins, registerMixer, registerProjector, registerVision } from './plugins'
 import { buildTokenMixer3D as buildTokenMixer } from '../../../modular/blocks/ssm/atlas3d'
@@ -361,5 +372,137 @@ describe('plugin registry', () => {
     expect(atlas.blockById.get('tL0_h0_scores')?.desc).toContain('Bidirectional')
     expect(atlas.blockById.has('predictions')).toBe(false)
     expect(atlas.sections.find(s => s.id === 'text_output')?.subtitle).toContain('contextual embeddings')
+  })
+})
+
+describe('Per-head Q/K/V isolation & GQA group filter (Issue #13)', () => {
+  it('emits headScopes, per-head metadata, and GQA Z-conduits on 3D Deep attention views', () => {
+    const qwenSpec = spec('Qwen/Qwen3-0.6B') // 16Q : 8KV (2:1 GQA)
+    const { atlas } = build(qwenSpec, 3, 0)
+    const scope = atlas.headScopes?.['tL0_']
+    expect(scope).toEqual({
+      prefix: 'tL0_',
+      stream: 'text',
+      layer: 0,
+      totalHeads: 16,
+      kvHeads: 8,
+      groupSize: 2,
+      windowStart: 0,
+      headsShown: 4,
+      isMla: false,
+    })
+
+    // Head 0 owns Group 0 KV; Head 1 shares Group 0 KV via ghost K/V + Z-conduits.
+    expect(atlas.blockById.get('tL0_h0_k')?.ghost).toBeFalsy()
+    expect(atlas.blockById.get('tL0_h1_k')?.ghost).toBe(true)
+    expect(atlas.blockById.get('tL0_h1_scores')).toMatchObject({
+      headIndex: 1,
+      kvGroup: 0,
+      kvOwnerHead: 0,
+      headPrefix: 'tL0_',
+    })
+    const conduits = atlas.conduits ?? []
+    expect(conduits.some(c => c.fromBlockId === 'tL0_h0_k' && c.toBlockId === 'tL0_h1_k' && c.kvGroup === 0)).toBe(true)
+    expect(conduits.some(c => c.fromBlockId === 'tL0_h2_v' && c.toBlockId === 'tL0_h3_v' && c.kvGroup === 1)).toBe(true)
+
+    // MHA model (ViT 12Q:12KV) emits zero shared GQA conduits.
+    const { atlas: vitAtlas } = build(spec('google/vit-base-patch16-224'), 3, 0)
+    expect(vitAtlas.headScopes?.['vL0_']).toMatchObject({ totalHeads: 12, kvHeads: 12, groupSize: 1 })
+    expect(vitAtlas.conduits ?? []).toHaveLength(0)
+  })
+
+  it('spotlights Q_h, shared (K_g, V_g), and weight slice while dimming sibling heads', () => {
+    const { atlas } = build(spec('Qwen/Qwen3-0.6B'), 3, 0)
+    const scope = resolveActiveHeadScope(atlas, 'attn_scores_softmax', null, 3)!
+    expect(scope?.prefix).toBe('tL0_')
+
+    // Isolate Head 1 (shares KV group 0 owned by Head 0)
+    const iso1 = resolveHeadIsolation(atlas, scope, 1, null)
+    expect(iso1).toMatchObject({ active: true, selectedHead: 1, activeGroup: 0, ownerHead: 0 })
+
+    // Head 1's Q, K, V, Scores, Softmax, Vout + Owner Head 0's W_K/W_V/K/V match
+    expect(doesBlockMatchIsolation(atlas.blockById.get('tL0_h1_q')!, iso1)).toBe(true)
+    expect(doesBlockMatchIsolation(atlas.blockById.get('tL0_h1_scores')!, iso1)).toBe(true)
+    expect(doesBlockMatchIsolation(atlas.blockById.get('tL0_h1_softmax')!, iso1)).toBe(true)
+    expect(doesBlockMatchIsolation(atlas.blockById.get('tL0_h0_k')!, iso1)).toBe(true)
+    expect(doesBlockMatchIsolation(atlas.blockById.get('tL0_h0_wk')!, iso1)).toBe(true)
+
+    // Sibling Head 0's Q/Scores and Group 1's Heads 2..3 dim cleanly
+    expect(doesBlockMatchIsolation(atlas.blockById.get('tL0_h0_q')!, iso1)).toBe(false)
+    expect(doesBlockMatchIsolation(atlas.blockById.get('tL0_h0_scores')!, iso1)).toBe(false)
+    expect(doesBlockMatchIsolation(atlas.blockById.get('tL0_h2_k')!, iso1)).toBe(false)
+    expect(doesBlockMatchIsolation(atlas.blockById.get('tL0_h3_scores')!, iso1)).toBe(false)
+
+    // Group 0 conduits spotlight while Group 1 conduits dim
+    const conduits = atlas.conduits ?? []
+    const cG0 = conduits.find(c => c.kvGroup === 0)!
+    const cG1 = conduits.find(c => c.kvGroup === 1)!
+    expect(doesConduitMatchIsolation(cG0, iso1)).toBe(true)
+    expect(doesConduitMatchIsolation(cG1, iso1)).toBe(false)
+
+    // KV Group 1 filter spotlights BOTH Head 2 and Head 3 while dimming Group 0
+    const isoG1 = resolveHeadIsolation(atlas, scope, null, 1)
+    expect(doesBlockMatchIsolation(atlas.blockById.get('tL0_h2_q')!, isoG1)).toBe(true)
+    expect(doesBlockMatchIsolation(atlas.blockById.get('tL0_h3_scores')!, isoG1)).toBe(true)
+    expect(doesBlockMatchIsolation(atlas.blockById.get('tL0_h0_q')!, isoG1)).toBe(false)
+  })
+
+  it('windows heads >= 4 cleanly and keeps flow pairs, concrete KV lookups, and softmax tooltips synced', () => {
+    const qwenSpec = spec('Qwen/Qwen3-0.6B')
+    const base = build(qwenSpec, 3, 0).atlas
+    const baseScope = base.headScopes!['tL0_']
+    const winStart = computeHeadWindowStart(7, null, baseScope)
+    expect(winStart).toBe(6) // Heads 6..9 aligned to 2-head GQA groups
+
+    const shiftedAtlas = buildModelAtlas(qwenSpec, {
+      tokens: tokenizePrompt(DEFAULT_FLOW_PROMPT, qwenSpec).map(t => ({ text: t.text, tokenId: t.tokenId })),
+      grid: null,
+      preset: 3,
+      selectedLayer: 0,
+      selectedVisionLayer: 0,
+      headWindowStart: winStart,
+      headWindowPrefix: 'tL0_',
+    })
+    const shiftedScope = shiftedAtlas.headScopes!['tL0_']
+    expect(shiftedScope.windowStart).toBe(6)
+    expect(shiftedAtlas.blockById.get('tL0_h1_scores')).toMatchObject({ headIndex: 7, kvGroup: 3, kvOwnerHead: 6 })
+    expect(shiftedAtlas.texts.some(t => t.text === 'Head 7')).toBe(true)
+
+    const iso7 = resolveHeadIsolation(shiftedAtlas, shiftedScope, 7, null)
+    const attnPairs = filterPairsForIsolation(
+      shiftedAtlas.flows.get('attn_scores_softmax')!.pairs,
+      iso7,
+      shiftedAtlas.blockById,
+    )
+    expect(attnPairs.map(p => p.dst)).toEqual(['tL0_h1_scores', 'tL0_h1_softmax'])
+    // Shared ghost K_7 resolves to concrete owner K_6 (`tL0_h0_k`) for glowing dependency bands!
+    expect(attnPairs[0].b).toBe('tL0_h0_k')
+    expect(resolveConcreteKvBlockId(shiftedAtlas.blockById.get('tL0_h1_k'), shiftedAtlas.blockById)).toBe('tL0_h0_k')
+
+    const smBlk = shiftedAtlas.blockById.get('tL0_h1_softmax')!
+    expect(formatHeadTooltipMeta(smBlk, shiftedScope, false)).toContain('Head 7 of 16 · GQA Group 3')
+    expect(formatSoftmaxCellDetail(smBlk, 0, 2, shiftedAtlas.columnLabels)).toContain('Head 7')
+    expect(formatSoftmaxCellDetail(smBlk, 0, 2, shiftedAtlas.columnLabels)).toContain('masked = 0')
+    expect(formatSoftmaxCellDetail(smBlk, 2, 1, shiftedAtlas.columnLabels)).toContain('active softmax weight')
+  })
+
+  it('invalidates cross-tower pins on VLM stage switches, avoids restoring empty filtered pairs, and binds MLA across all headsShown', () => {
+    const { atlas: vlmAtlas } = build(spec('Qwen/Qwen2.5-VL-7B-Instruct'), 3, 0)
+    // Pinning vL0_ is valid on vision attention, but automatically discarded when advancing to text attention.
+    expect(resolveActiveHeadScope(vlmAtlas, 'vision_attn_scores_softmax', null, 3, 'vL0_')?.prefix).toBe('vL0_')
+    expect(resolveActiveHeadScope(vlmAtlas, 'attn_scores_softmax', null, 3, 'vL0_')?.prefix).toBe('tL0_')
+
+    const { atlas: mlaAtlas } = build(spec('deepseek-ai/DeepSeek-V2-Lite'), 3, 0)
+    const latentFlow = mlaAtlas.flows.get('mla_latent_proj')!
+    const upFlow = mlaAtlas.flows.get('mla_up_proj')!
+    expect(latentFlow.pairs.map(p => p.dst)).toContain('tL0_h1_q')
+    expect(upFlow.pairs.map(p => p.dst)).toContain('tL0_h1_k')
+
+    const mlaScope = mlaAtlas.headScopes!['tL0_']
+    const iso1 = resolveHeadIsolation(mlaAtlas, mlaScope, 1, null)
+    expect(filterPairsForIsolation(latentFlow.pairs, iso1, mlaAtlas.blockById).map(p => p.dst)).toEqual(['tL0_h1_q'])
+    expect(
+      filterPairsForIsolation([{ dst: 'tL0_h0_q', a: 'tL0_ln1', b: 'tL0_h0_wq' }], iso1, mlaAtlas.blockById),
+    ).toEqual([])
   })
 })

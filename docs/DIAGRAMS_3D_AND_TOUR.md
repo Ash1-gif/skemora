@@ -62,6 +62,14 @@ For post-norm layers the mixer and FFN consume the residual stream directly. The
   - `R` key or Fit toolbar button -> **Reset** camera (`resetTrigger`)
   - `Hover cell` -> **Dependency trace** highlighting upstream tensor bands & animated particle threads
 
+### Per-Head Q/K/V Isolation & GQA Group Filter (`3D Deep`, `headIsolation.ts`)
+- In **3D Deep** mode (`preset >= 3`, and inside the 3D Walkthrough tour), `buildSoftmaxAttention3D` draws up to `headsShown = 4` Z-fanned head slices (`h0..h3`, or `3` in Preset 2) per attention scope (`tL{i}_`, `vL{i}_`, `eL{i}_`) alongside Z-axis GQA conduits connecting each shared query head's `K`/`V` slice back to its group owner `(K_g, V_g)`.
+- When inspecting attention stages in 3D Deep mode, `.scene3d-head-filter` displays:
+  - **Head selector (`All heads` / `Head 0..H-1`)**: spotlights the selected query head `Q_h`, `Q.K^T`, `Softmax`, `Attn @ V`, and its shared GQA owner `(W_K, W_V, K_g, V_g)` while dimming sibling heads. Selecting a logical head `>= headsShown` automatically shifts `headWindowStart` (aligned to GQA groups) so any head index can be inspected in the Z-fan without changing block IDs.
+  - **KV Group selector (`All KV groups` / `Group 0..G-1`, shown when GQA/MQA)**: spotlights every query head sharing `(K_g, V_g)` together with its Z-axis conduits while dimming unrelated groups.
+  - **All reset & Click-to-Focus**: clicking any Z-fanned head mesh isolates and frames that head + its shared KV group; clicking **All** (or clicking empty canvas background) restores all heads. Cross-tower step transitions automatically clear incompatible pins.
+- **Follow Camera & Tooltips Sync**: `focusStage` narrows camera bounds to the isolated head + concrete KV owner, dims non-active head tags and conduits, keeps GLSL3 `1 / 16 / 256` cell grids crisp (`uGhost = 0`) on active shared `(K_g, V_g)`, skips dimmed foreground shells on pointer pick, and traces softmax/context dependency bands onto `Q_h`, concrete `K_g`, and `V[:, feature]`.
+
 ### 3D Tour Play / Pause Clock Contract (`stepTourClock`)
 - Exported pure state helper `stepTourClock(clock: TourClockState, stageKey, isPlaying, nowMs, playDurSec)` (`Scene3DCanvas.tsx`):
   - When `isPlaying` is `false` (paused), `s` holds **`clock.pausedFrac`** frozen (`0` elapsed advance), and sinusoidal halo/arrow/stream pulses (`pulse`, `halo`) are held steady so pausing genuinely freezes the 3D scene while still allowing the user to orbit, pan, and inspect.

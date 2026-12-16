@@ -325,6 +325,8 @@ export function buildModelAtlas(spec: ArchSpec, opts: AtlasOptions): AtlasLayout
     arrows: b.arrows,
     texts: b.texts,
     streams: b.streams,
+    conduits: b.conduits,
+    headScopes: b.headScopes,
     bounds,
     heroIds: heroIds.filter(id => b.blockById.has(id)),
   }

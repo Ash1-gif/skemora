@@ -18,6 +18,7 @@ import {
   ResourceRegistry,
   STUDIO_BG,
   buildModelAtlas,
+  computeHeadWindowStart,
   createArrowMesh,
   createDimCallout,
   createImageTexture,
@@ -26,17 +27,28 @@ import {
   createTensorMaterial,
   createTextPlane,
   createTokenRowTexture,
+  doesBlockMatchIsolation,
+  doesConduitMatchIsolation,
+  filterPairsForIsolation,
+  formatHeadTooltipMeta,
+  formatSoftmaxCellDetail,
   frontPoint,
+  resolveActiveHeadScope,
+  resolveConcreteKvBlockId,
   resolveFlowAnimator,
+  resolveHeadIsolation,
   tokenCount,
   type AnimatorBlockHandle,
   type AtlasArrow,
   type AtlasBlock,
+  type AtlasConduit,
+  type AtlasHeadScope,
   type AtlasLayout,
   type AtlasOptions,
   type AtlasRole,
   type AtlasStream,
   type AtlasText,
+  type HeadIsolationState,
 } from './scene3dModels'
 import { narrateStage, type StageNarration } from './scene3dNarration'
 import { registerAtlasBuilder } from '../../modular/archetypes/llm/shared'
@@ -121,6 +133,7 @@ interface HoverInfo {
   shape: string
   desc: string
   cell: string | null
+  headMeta?: string | null
   x: number
   y: number
 }
@@ -156,6 +169,7 @@ interface Content {
   handles: Map<string, AnimatorBlockHandle>
   pickables: THREE.Object3D[]
   arrows: Array<{ a: AtlasArrow; mat: THREE.MeshBasicMaterial; op: number }>
+  conduits: Array<{ c: AtlasConduit; mat: THREE.MeshBasicMaterial; op: number }>
   texts: Array<{ t: AtlasText; mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial }>
   streams: Array<{ s: AtlasStream; mat: THREE.MeshBasicMaterial; op: number }>
   threads: Thread[]
@@ -358,6 +372,46 @@ function buildContent(renderer: THREE.WebGLRenderer, atlas: AtlasLayout, preset:
     arrows.push({ a, mat: m.material as THREE.MeshBasicMaterial, op: 0.42 })
   }
 
+  const conduits: Content['conduits'] = []
+  if (atlas.conduits && atlas.conduits.length > 0) {
+    const conduitCylGeo = reg.trackGeo(new THREE.CylinderGeometry(1, 1, 1, 10, 1))
+    const conduitEndGeo = reg.trackGeo(new THREE.SphereGeometry(1, 10, 8))
+    const conduitUp = new THREE.Vector3(0, 1, 0)
+    for (const c of atlas.conduits) {
+      const fromBlk = atlas.blockById.get(c.fromBlockId)
+      const toBlk = atlas.blockById.get(c.toBlockId)
+      if (!fromBlk || !toBlk) continue
+      const pA = new THREE.Vector3(fromBlk.x, fromBlk.y, fromBlk.z)
+      const pB = new THREE.Vector3(toBlk.x, toBlk.y, toBlk.z)
+      const diff = pB.clone().sub(pA)
+      const len = diff.length()
+      if (len < 0.05) continue
+      const mat = reg.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: c.color,
+          transparent: true,
+          opacity: 0.34,
+          depthWrite: false,
+          toneMapped: false,
+        }),
+      )
+      const cyl = new THREE.Mesh(conduitCylGeo, mat)
+      cyl.scale.set(c.width * 0.45, len, c.width * 0.45)
+      cyl.position.copy(pA).addScaledVector(diff, 0.5)
+      cyl.quaternion.setFromUnitVectors(conduitUp, diff.normalize())
+      cyl.renderOrder = 4
+      root.add(cyl)
+      for (const endPos of [pA, pB]) {
+        const cap = new THREE.Mesh(conduitEndGeo, mat)
+        cap.scale.setScalar(c.width * 0.85)
+        cap.position.copy(endPos)
+        cap.renderOrder = 4
+        root.add(cap)
+      }
+      conduits.push({ c, mat, op: 0.34 })
+    }
+  }
+
   const streams: Content['streams'] = []
   for (const s of atlas.streams) {
     const mat = reg.trackMat(new THREE.MeshBasicMaterial({ color: '#47bb92', transparent: true, opacity: 0.22, depthWrite: false, toneMapped: false }))
@@ -479,7 +533,7 @@ function buildContent(renderer: THREE.WebGLRenderer, atlas: AtlasLayout, preset:
   const backdrop = studioBackdrop(reg, atlas.blocks, dark)
   if (backdrop) root.add(backdrop)
   const lightMap = bakeStudioLight(renderer, tensors)
-  return { lightMap, atlas, reg, root, blocks, handles, pickables, arrows, texts, streams, threads, tileCursor, sections }
+  return { lightMap, atlas, reg, root, blocks, handles, pickables, arrows, conduits, texts, streams, threads, tileCursor, sections }
 }
 
 function ensureHalo(c: Content, rt: BlockRuntime): THREE.Mesh {
@@ -559,6 +613,26 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
   const [hover, setHover] = useState<HoverInfo | null>(null)
   const [depth, setDepth] = useState<AtlasOptions['depth']>('standard')
   const [guideOpen, setGuideOpen] = useState(true)
+  const [selectedHead, setSelectedHead] = useState<number | null>(null)
+  const [kvGroupFilter, setKvGroupFilter] = useState<number | null>(null)
+  const [pinnedScopePrefix, setPinnedScopePrefix] = useState<string | null>(null)
+  const [headWindow, setHeadWindow] = useState<{ start: number; prefix: string | null }>({ start: 0, prefix: null })
+
+  useEffect(() => {
+    setSelectedHead(null)
+    setKvGroupFilter(null)
+    setPinnedScopePrefix(null)
+    setHeadWindow({ start: 0, prefix: null })
+  }, [spec, selectedLayer, selectedVisionLayer])
+
+  useEffect(() => {
+    if (preset < 3) {
+      setSelectedHead(null)
+      setKvGroupFilter(null)
+      setPinnedScopePrefix(null)
+      setHeadWindow({ start: 0, prefix: null })
+    }
+  }, [preset])
 
   const stageIdx = Math.max(0, Math.min(flowTimeline.length - 1, activeStageIndex))
   const activeStage = flowTimeline[stageIdx] ?? null
@@ -586,6 +660,8 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
             predictions: textPreds,
             visionPredictions: visionPreds,
             depth,
+            headWindowStart: headWindow.start,
+            headWindowPrefix: headWindow.prefix ?? undefined,
           })
         : buildModelAtlas(spec, {
             tokens,
@@ -597,11 +673,78 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
             predictions: textPreds,
             visionPredictions: visionPreds,
             depth,
+            headWindowStart: headWindow.start,
+            headWindowPrefix: headWindow.prefix ?? undefined,
           })),
     // tokensKey captures token content changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [buildAtlasOverride, spec, preset, selectedLayer, selectedVisionLayer, tokensKey, visionGrid, routing, textPreds, visionPreds, depth],
+    [buildAtlasOverride, spec, preset, selectedLayer, selectedVisionLayer, tokensKey, visionGrid, routing, textPreds, visionPreds, depth, headWindow.start, headWindow.prefix],
   )
+
+  const currentStageId =
+    mode === 'tour'
+      ? activeStage?.id ?? null
+      : selectedNodeId
+        ? flowTimeline[findFlowStageIndexForNode(flowTimeline, selectedNodeId)]?.id ?? null
+        : null
+  const activeHeadScope: AtlasHeadScope | null = useMemo(
+    () => resolveActiveHeadScope(atlas, currentStageId, selectedNodeId, preset, pinnedScopePrefix),
+    [atlas, currentStageId, selectedNodeId, preset, pinnedScopePrefix],
+  )
+  const effectiveSelectedHead =
+    activeHeadScope && selectedHead != null && selectedHead < activeHeadScope.totalHeads ? selectedHead : null
+  const effectiveKvGroupFilter =
+    activeHeadScope && kvGroupFilter != null && kvGroupFilter < activeHeadScope.kvHeads ? kvGroupFilter : null
+  const isolation: HeadIsolationState = useMemo(
+    () => resolveHeadIsolation(atlas, activeHeadScope, effectiveSelectedHead, effectiveKvGroupFilter),
+    [atlas, activeHeadScope, effectiveSelectedHead, effectiveKvGroupFilter],
+  )
+
+  // Clear cross-tower head pin/selection whenever walkthrough or selection switches attention towers.
+  useEffect(() => {
+    if (pinnedScopePrefix && activeHeadScope && activeHeadScope.prefix !== pinnedScopePrefix) {
+      setSelectedHead(null)
+      setKvGroupFilter(null)
+      setPinnedScopePrefix(null)
+      setHeadWindow({ start: 0, prefix: null })
+    }
+  }, [pinnedScopePrefix, activeHeadScope])
+
+  // Clear stale hover tooltips and WebGL cell markers whenever the drawn Z-fan window shifts.
+  useEffect(() => {
+    setHover(null)
+    if (engineRef.current) engineRef.current.hover = null
+  }, [headWindow.start, headWindow.prefix])
+
+  const applyHeadSelection = (nextHead: number | null, nextGroup: number | null, explicitPrefix?: string | null) => {
+    const scope =
+      explicitPrefix && atlas.headScopes?.[explicitPrefix]
+        ? atlas.headScopes[explicitPrefix]
+        : activeHeadScope
+    if (!scope) {
+      setSelectedHead(nextHead)
+      setKvGroupFilter(nextGroup)
+      setPinnedScopePrefix(explicitPrefix ?? null)
+      return
+    }
+    const resolvedGroup =
+      nextHead != null && scope.kvHeads < scope.totalHeads
+        ? Math.floor(Math.max(0, Math.min(scope.totalHeads - 1, nextHead)) / Math.max(1, scope.groupSize))
+        : nextGroup
+    const nextStart = computeHeadWindowStart(nextHead, resolvedGroup, scope)
+    const nextPin = nextHead != null || resolvedGroup != null ? scope.prefix : null
+    setSelectedHead(nextHead)
+    setKvGroupFilter(resolvedGroup)
+    setPinnedScopePrefix(nextPin)
+    setHeadWindow(prev => {
+      if (prev.start === nextStart && prev.prefix === nextPin) return prev
+      setHover(null)
+      if (engineRef.current) engineRef.current.hover = null
+      return { start: nextStart, prefix: nextPin }
+    })
+  }
+  const applyHeadSelectionRef = useRef(applyHeadSelection)
+  applyHeadSelectionRef.current = applyHeadSelection
 
   const live = useRef({
     spec,
@@ -616,6 +759,8 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
     tokens,
     mode,
     stageFilter,
+    activeHeadScope,
+    isolation,
   })
   live.current = {
     spec,
@@ -630,6 +775,8 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
     tokens,
     mode,
     stageFilter,
+    activeHeadScope,
+    isolation,
   }
   const modeRef = useRef(mode)
   modeRef.current = mode
@@ -729,17 +876,27 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
     const ndc = new THREE.Vector2()
     let downX = 0
     let downY = 0
-    const pick = (cx: number, cy: number): { blk: AtlasBlock; u: number; v: number; front: boolean } | null => {
+    const pick = (cx: number, cy: number, skipDimmedSiblings = false): { blk: AtlasBlock; u: number; v: number; front: boolean } | null => {
       const c = eng.content
       if (!c) return null
       const b = renderer.domElement.getBoundingClientRect()
       ndc.set(((cx - b.left) / b.width) * 2 - 1, -((cy - b.top) / b.height) * 2 + 1)
       raycaster.setFromCamera(ndc, camera)
       const hits = raycaster.intersectObjects(c.pickables, false)
+      const iso = live.current.isolation
       for (const hit of hits) {
         const id = hit.object.userData.blockId as string | undefined
         const rt = id ? c.blocks.get(id) : undefined
         if (!rt) continue
+        if (
+          skipDimmedSiblings &&
+          iso.active &&
+          rt.blk.headPrefix === iso.scopePrefix &&
+          rt.blk.headIndex != null &&
+          !doesBlockMatchIsolation(rt.blk, iso)
+        ) {
+          continue
+        }
         const front = Boolean(hit.face && Math.abs(hit.face.normal.z) > 0.5)
         return { blk: rt.blk, u: hit.uv?.x ?? 0.5, v: 1 - (hit.uv?.y ?? 0.5), front }
       }
@@ -755,7 +912,7 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
         eng.hover = null
         return
       }
-      const res = pick(e.clientX, e.clientY)
+      const res = pick(e.clientX, e.clientY, true)
       const b = renderer.domElement.getBoundingClientRect()
       if (!res) {
         eng.hover = null
@@ -771,27 +928,25 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
         const col = Math.min(blk.cx - 1, Math.floor(res.u * blk.cx))
         const row = Math.min(blk.cy - 1, Math.floor(res.v * blk.cy))
         const colLabels = eng.content?.atlas.columnLabels ?? []
-        const tok = (i: number) => (blk.stream === 'text' && colLabels[i] != null ? `"${colLabels[i]}"` : `#${i}`)
-        if (blk.mask != null && blk.cx === blk.cy && blk.tokenAxis === 'y') {
-          cell = `query ${tok(row)} -> key ${tok(col)}`
-        } else if (blk.tokenAxis === 'x') {
-          cell = `token ${tok(col)}, feature ${row}`
-        } else if (blk.tokenAxis === 'y') {
-          cell = `token ${tok(row)}, feature ${col}`
-        } else {
-          cell = `row ${row}, column ${col}`
-        }
+        cell = formatSoftmaxCellDetail(blk, row, col, colLabels)
       }
+      const iso = live.current.isolation
+      const blkScope = blk.headPrefix ? eng.content?.atlas.headScopes?.[blk.headPrefix] : live.current.activeHeadScope
+      const isDimmed = Boolean(
+        iso.active && blk.headPrefix === iso.scopePrefix && blk.headIndex != null && !doesBlockMatchIsolation(blk, iso),
+      )
+      const headMeta = formatHeadTooltipMeta(blk, blkScope, isDimmed)
       const px = e.clientX - b.left
       const py = e.clientY - b.top
       const tw = 300
-      const th = 150
+      const th = 160
       setHover({
         name: blk.name,
         role: blk.role,
         shape: blk.shape,
         desc: blk.desc,
         cell,
+        headMeta,
         x: Math.max(8, Math.min(b.width - tw - 8, px + 16 + tw > b.width ? px - tw - 14 : px + 16)),
         y: Math.max(8, Math.min(b.height - th - 8, py + 16 + th > b.height ? py - th - 14 : py + 16)),
       })
@@ -802,9 +957,10 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
     }
     const onClick = (e: MouseEvent) => {
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return
-      const res = pick(e.clientX, e.clientY)
+      const res = pick(e.clientX, e.clientY, true)
       if (!res) {
         onSelectRef.current(null)
+        applyHeadSelectionRef.current(null, null, null)
         return
       }
       const timeline = live.current.flowTimeline
@@ -816,6 +972,31 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
       const st = ranked[0] ? timeline[ranked[0].idx] : null
       const target = st?.targetNodeIds?.[0]
       if (target) onSelectRef.current(target)
+      if (live.current.preset >= 3 && res.blk.headIndex != null && res.blk.headPrefix != null) {
+        const nextHead = res.blk.headIndex
+        const scope = eng.content?.atlas.headScopes?.[res.blk.headPrefix]
+        const nextGroup =
+          scope && scope.kvHeads < scope.totalHeads ? (res.blk.kvGroup ?? null) : null
+        applyHeadSelectionRef.current(nextHead, nextGroup, res.blk.headPrefix)
+        // Smoothly click-to-focus the clicked Z-fanned head mesh and its shared KV group.
+        const headBox = new THREE.Box3()
+        const headTmp = new THREE.Box3()
+        const nextIso = resolveHeadIsolation(
+          eng.content!.atlas,
+          scope ?? null,
+          nextHead,
+          nextGroup,
+        )
+        for (const blk of eng.content!.atlas.blocks) {
+          if (blk.headPrefix === res.blk.headPrefix && doesBlockMatchIsolation(blk, nextIso)) {
+            headBox.union(blockBox(blk, headTmp))
+          }
+        }
+        if (!headBox.isEmpty()) {
+          eng.userOverrideUntil = 0
+          eng.goal = frameGoal(eng, headBox, 1.2, CAM_DIR_HEADS)
+        }
+      }
     }
     renderer.domElement.addEventListener('pointerdown', onDown)
     renderer.domElement.addEventListener('pointermove', onMove)
@@ -898,7 +1079,8 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
         const filterActive = !isTour && L.stageFilter !== 'all'
         const spotlight =
           (Boolean(flow) && (isTour ? L.stageIdx > 0 || L.isPlaying || Boolean(L.selectedNodeId) : Boolean(L.selectedNodeId))) ||
-          filterActive
+          filterActive ||
+          L.isolation.active
 
         let s = 0
         if (isTour) {
@@ -944,7 +1126,9 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
             }
           }
         }
-        const activePairs = isSeq && flow ? [flow.pairs[cIdx]] : (flow?.pairs ?? [])
+        const rawActivePairs = isSeq && flow ? [flow.pairs[cIdx]] : (flow?.pairs ?? [])
+        const iso = L.isolation
+        const activePairs = iso.active ? filterPairsForIsolation(rawActivePairs, iso, c.atlas.blockById) : rawActivePairs
 
         const dst = new Set<string>()
         const src = new Set<string>()
@@ -955,16 +1139,19 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
           if (p.b) src.add(p.b)
         }
 
-        // Dimension brackets only for the front-most destination blocks (or selected blocks in Preset 3).
+        // Dimension brackets follow the isolated head (or front-most blocks by default).
         const dimsBudget = new Set<string>()
-        for (const p of flow?.pairs ?? []) {
+        for (const p of activePairs) {
           if (dimsBudget.size >= 3) break
           const d = c.blocks.get(p.dst)
-          if (d && d.blk.z > -0.5) {
+          const allowZ = iso.active ? doesBlockMatchIsolation(d?.blk ?? c.atlas.blocks[0], iso) : Boolean(d && d.blk.z > -0.5)
+          if (d && allowZ) {
             dimsBudget.add(p.dst)
             if (p.b) {
               const bb = c.blocks.get(p.b)
-              if (bb && bb.blk.z > -0.5 && bb.blk.role === 'weight') dimsBudget.add(p.b)
+              if (bb && bb.blk.role === 'weight' && (iso.active ? doesBlockMatchIsolation(bb.blk, iso) : bb.blk.z > -0.5)) {
+                dimsBudget.add(p.b)
+              }
             }
           }
         }
@@ -972,9 +1159,27 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
         const k = 1 - Math.exp(-dt * 7)
         for (const rt of c.blocks.values()) {
           const id = rt.blk.id
-          const hlT = dst.has(id) ? 1 : src.has(id) ? 0.55 : focus.has(id) ? 0.3 : 0
-          const inFocus = flow ? focus.has(id) : streamMatchesFilter(rt.blk, L.stageFilter)
-          const dimT = spotlight && !inFocus ? (rt.blk.condensed ? 0.5 : isTour ? 0.62 : 0.48) : 0
+          const inIsoScope = Boolean(iso.active && rt.blk.headPrefix === iso.scopePrefix && rt.blk.headIndex != null)
+          const matchesIso = !inIsoScope || doesBlockMatchIsolation(rt.blk, iso)
+          const isIsolatedHeadSlice = Boolean(inIsoScope && iso.selectedHead != null && rt.blk.headIndex === iso.selectedHead)
+          const hlT =
+            dst.has(id)
+              ? 1
+              : src.has(id)
+                ? 0.55
+                : inIsoScope && matchesIso
+                  ? isIsolatedHeadSlice
+                    ? 0.55
+                    : 0.42
+                  : focus.has(id) && matchesIso
+                    ? 0.3
+                    : 0
+          const inFocus = inIsoScope
+            ? matchesIso
+            : flow
+              ? focus.has(id)
+              : streamMatchesFilter(rt.blk, L.stageFilter)
+          const dimT = spotlight && !inFocus ? (inIsoScope ? 0.72 : rt.blk.condensed ? 0.5 : isTour ? 0.62 : 0.48) : 0
           rt.hl += (hlT - rt.hl) * k
           rt.dim += (dimT - rt.dim) * k
           if (rt.mat) {
@@ -987,6 +1192,7 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
             u.uOpacity.value = 1 - rt.dim * 0.95
             u.uHighlight.value = rt.hl
             u.uDim.value = rt.dim * 0.55
+            u.uGhost.value = rt.blk.ghost && !(inIsoScope && matchesIso) ? 1 : 0
             u.uFill.value = -1
             ;(u.uBandA.value as THREE.Vector4).set(0, 0, 0, 0)
             ;(u.uBandB.value as THREE.Vector4).set(0, 0, 0, 0)
@@ -996,7 +1202,7 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
           if (rt.labelMat) rt.labelMat.opacity = 1 - rt.dim * 0.85
           if (rt.halo) {
             const hm = rt.halo.material as THREE.MeshBasicMaterial
-            const targetHalo = isTour && !L.isPlaying ? 0.24 : 0.2 + 0.08 * Math.sin(now / 260)
+            const targetHalo = dst.has(id) ? (isTour && !L.isPlaying ? 0.24 : 0.2 + 0.08 * Math.sin(now / 260)) : 0
             hm.opacity = dst.has(id) ? targetHalo : Math.max(0, hm.opacity - dt)
             rt.halo.visible = hm.opacity > 0.01
           } else if (dst.has(id)) {
@@ -1004,7 +1210,7 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
           }
           const showDims =
             (L.preset >= 2 && (dimsBudget.has(id) || eng.hover?.id === id)) ||
-            (!isTour && L.preset >= 3 && focus.has(id) && rt.blk.z > -0.5)
+            (!isTour && L.preset >= 3 && (iso.active ? inIsoScope && matchesIso : focus.has(id) && rt.blk.z > -0.5))
           if (showDims) ensureDims(c, rt)
           if (rt.dims) rt.dims.visible = showDims
         }
@@ -1045,9 +1251,13 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
             tmpC,
           })
           readout = res.readout
+          if (iso.active && readout && !/^Head \d+/i.test(readout)) {
+            const isoTag = iso.selectedHead != null ? `Head ${iso.selectedHead}` : `KV Group ${iso.activeGroup}`
+            readout = `${isoTag} · ${readout}`
+          }
         }
 
-        // Hover dependency preview (bbycroft style): show what feeds the hovered cell.
+        // Hover dependency preview (bbycroft style): show what feeds the hovered cell, resolving Softmax & shared GQA (K_g, V_g).
         if (eng.hover && (!flow || flow.kind === 'focus' || !dst.has(eng.hover.id))) {
           const rt = c.blocks.get(eng.hover.id)
           if (rt?.mat) {
@@ -1059,8 +1269,27 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
               const Tn = tokenCount(rt.blk)
               const tIdx = rt.blk.tokenAxis === 'y' ? Math.floor(eng.hover.v * Tn) : Math.floor(eng.hover.u * Tn)
               const featPos = rt.blk.tokenAxis === 'y' ? eng.hover.u : eng.hover.v
-              const A = pair.a ? c.blocks.get(pair.a) : undefined
-              const B = pair.b ? c.blocks.get(pair.b) : undefined
+              const resolvedAId = pair.a ? (resolveConcreteKvBlockId(c.atlas.blockById.get(pair.a), c.atlas.blockById) ?? pair.a) : undefined
+              const resolvedBId = pair.b ? (resolveConcreteKvBlockId(c.atlas.blockById.get(pair.b), c.atlas.blockById) ?? pair.b) : undefined
+              let A = resolvedAId ? c.blocks.get(resolvedAId) : undefined
+              let B = resolvedBId ? c.blocks.get(resolvedBId) : undefined
+
+              // For Softmax blocks (dst = scores -> softmax), trace upstream Q_h + concrete K_g bands too!
+              if (A && A.blk.id.endsWith('_scores') && !B) {
+                const scorePair = f.pairs.find(pp => pp.dst === A!.blk.id && pp.b)
+                if (scorePair) {
+                  const kId = scorePair.b ? (resolveConcreteKvBlockId(c.atlas.blockById.get(scorePair.b), c.atlas.blockById) ?? scorePair.b) : undefined
+                  const qBlk = scorePair.a ? c.blocks.get(scorePair.a) : undefined
+                  const kBlk = kId ? c.blocks.get(kId) : undefined
+                  if (qBlk?.mat && qBlk.blk.tokenAxis) {
+                    const nQ = tokenCount(qBlk.blk)
+                    const posQ = (Math.min(nQ - 1, tIdx) + 0.5) / nQ
+                    ;(qBlk.mat.uniforms.uBandA.value as THREE.Vector4).set(qBlk.blk.tokenAxis === 'x' ? 0 : 1, posQ, 0, 1)
+                  }
+                  if (kBlk) B = kBlk
+                }
+              }
+
               if (A?.mat && A.blk.tokenAxis) {
                 const n = tokenCount(A.blk)
                 const pos = (Math.min(n - 1, tIdx) + 0.5) / n
@@ -1068,11 +1297,27 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
                 const pa = A.blk.tokenAxis === 'x' ? frontPoint(A.blk, pos, 0.5, new THREE.Vector3()) : frontPoint(A.blk, 0.5, pos, new THREE.Vector3())
                 addThread(pa, tmpB, (now / 900) % 1)
               }
-              if (B?.mat && (f.kind === 'matmul')) {
-                const axis: 0 | 1 = rt.blk.tokenAxis === 'y' ? 0 : 1
-                ;(B.mat.uniforms.uBandB.value as THREE.Vector4).set(axis, featPos, 0, 1)
-                const pb = axis === 0 ? frontPoint(B.blk, featPos, 0.5, new THREE.Vector3()) : frontPoint(B.blk, 0.5, featPos, new THREE.Vector3())
-                addThread(pb, tmpB, ((now / 900) + 0.5) % 1)
+              if (B?.mat) {
+                if (f.kind === 'attn') {
+                  if (B.blk.tokenAxis) {
+                    const nB = tokenCount(B.blk)
+                    const kIdx = Math.min(nB - 1, Math.floor(featPos * nB))
+                    const kPos = (kIdx + 0.5) / nB
+                    ;(B.mat.uniforms.uBandB.value as THREE.Vector4).set(B.blk.tokenAxis === 'x' ? 0 : 1, kPos, 0, 1)
+                    const pb = B.blk.tokenAxis === 'x' ? frontPoint(B.blk, kPos, 0.5, new THREE.Vector3()) : frontPoint(B.blk, 0.5, kPos, new THREE.Vector3())
+                    addThread(pb, tmpB, ((now / 900) + 0.5) % 1)
+                  }
+                } else if (f.kind === 'context') {
+                  const featAxis: 0 | 1 = B.blk.tokenAxis === 'y' ? 0 : 1
+                  ;(B.mat.uniforms.uBandB.value as THREE.Vector4).set(featAxis, featPos, 0, 1)
+                  const pb = featAxis === 0 ? frontPoint(B.blk, featPos, 0.5, new THREE.Vector3()) : frontPoint(B.blk, 0.5, featPos, new THREE.Vector3())
+                  addThread(pb, tmpB, ((now / 900) + 0.5) % 1)
+                } else if (f.kind === 'matmul') {
+                  const axis: 0 | 1 = rt.blk.tokenAxis === 'y' ? 0 : 1
+                  ;(B.mat.uniforms.uBandB.value as THREE.Vector4).set(axis, featPos, 0, 1)
+                  const pb = axis === 0 ? frontPoint(B.blk, featPos, 0.5, new THREE.Vector3()) : frontPoint(B.blk, 0.5, featPos, new THREE.Vector3())
+                  addThread(pb, tmpB, ((now / 900) + 0.5) % 1)
+                }
               }
               break
             }
@@ -1153,13 +1398,43 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
           sm.op += (target - sm.op) * k
           sm.mat.opacity = sm.op
         }
+        for (const cd of c.conduits) {
+          const stageOn = !stage || cd.c.stages.includes(stage.id)
+          const matchesIso = !iso.active || doesConduitMatchIsolation(cd.c, iso)
+          const target =
+            iso.active && matchesIso
+              ? stageOn
+                ? 0.85
+                : 0.5
+              : iso.active && !matchesIso
+                ? 0.06
+                : stageOn && stage
+                  ? 0.55 + 0.2 * pulse
+                  : spotlight
+                    ? 0.14
+                    : 0.34
+          cd.op += (target - cd.op) * k
+          cd.mat.opacity = cd.op
+        }
         const pxPerWorld = eng.height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2))
         for (const tx of c.texts) {
           const dist = camera.position.distanceTo(tx.mesh.position)
           const px = (tx.t.size * pxPerWorld) / Math.max(1, dist)
           const on = !tx.t.stages || !stage || tx.t.stages.includes(stage.id)
+          let isoTextFade = 1
+          if (iso.active && iso.scopePrefix && L.activeHeadScope && tx.t.id.startsWith(iso.scopePrefix)) {
+            const tagMatch = /h(\d+)_tag$/.exec(tx.t.id)
+            if (tagMatch) {
+              const logicalH = L.activeHeadScope.windowStart + Number(tagMatch[1])
+              const matchesTag =
+                iso.selectedHead != null
+                  ? logicalH === iso.selectedHead
+                  : Math.floor(logicalH / Math.max(1, L.activeHeadScope.groupSize)) === iso.activeGroup
+              isoTextFade = matchesTag ? 1 : 0.16
+            }
+          }
           tx.mesh.visible = px > 5
-          tx.mat.opacity = Math.min(1, (px - 5) / 6) * (spotlight && !on ? 0.35 : 1)
+          tx.mat.opacity = Math.min(1, (px - 5) / 6) * (spotlight && !on ? 0.35 : 1) * isoTextFade
         }
         // Overview brackets: screen-constant labels that appear once in-scene text becomes unreadable.
         const placed: Array<[number, number]> = []
@@ -1312,10 +1587,26 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
     }
     for (const id of ids) {
       const b = c.atlas.blockById.get(id)
-      if (b) box.union(blockBox(b, tmp))
+      if (!b) continue
+      if (isolation.active && b.headPrefix === isolation.scopePrefix && b.headIndex != null && !doesBlockMatchIsolation(b, isolation)) {
+        continue
+      }
+      box.union(blockBox(b, tmp))
+    }
+    if (isolation.active && isolation.scopePrefix) {
+      for (const blk of c.atlas.blocks) {
+        if (blk.headPrefix === isolation.scopePrefix && doesBlockMatchIsolation(blk, isolation)) {
+          box.union(blockBox(blk, tmp))
+        }
+      }
     }
     if (box.isEmpty()) return
-    eng.goal = frameGoal(eng, box, hero ? 1.0 : 1.12, hero ? CAM_DIR : stageViewDir(targetStage.id))
+    eng.goal = frameGoal(
+      eng,
+      box,
+      hero ? 1.0 : isolation.active ? 1.18 : 1.12,
+      hero ? CAM_DIR : isolation.active ? CAM_DIR_HEADS : stageViewDir(targetStage.id),
+    )
     if (force) eng.userOverrideUntil = 0
   }
 
@@ -1366,12 +1657,12 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
   const lastFocusKey = useRef('')
   useEffect(() => {
     if (!followCamera) return
-    const key = `${activeStage?.id ?? ''}:${stageIdx}:${atlas.blocks.length}`
+    const key = `${activeStage?.id ?? ''}:${stageIdx}:${atlas.blocks.length}:${effectiveSelectedHead ?? 'all'}:${effectiveKvGroupFilter ?? 'all'}`
     if (key === lastFocusKey.current) return
     lastFocusKey.current = key
     focusStage(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [followCamera, activeStage, stageIdx, atlas])
+  }, [followCamera, activeStage, stageIdx, atlas, effectiveSelectedHead, effectiveKvGroupFilter])
 
   const prevFocusTrigger = useRef(focusTrigger)
   useEffect(() => {
@@ -1574,6 +1865,93 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
         </button>
       )}
 
+      {activeHeadScope && (
+        <div className={`scene3d-head-filter is-${mode}`} role="region" aria-label="Attention head and GQA group filter">
+          <span className="shf-tag">
+            {activeHeadScope.stream === 'vision' ? `Vision L${activeHeadScope.layer}` : activeHeadScope.prefix.startsWith('eL') ? `Enc L${activeHeadScope.layer}` : `Layer ${activeHeadScope.layer}`}
+            {activeHeadScope.kvHeads < activeHeadScope.totalHeads
+              ? ` · GQA ${activeHeadScope.groupSize}:1`
+              : activeHeadScope.isMla
+                ? ' · MLA'
+                : ' · MHA'}
+          </span>
+          <label className="shf-control">
+            <span className="shf-lbl">Head</span>
+            <select
+              className="shf-select"
+              aria-label="Isolate attention head"
+              value={effectiveSelectedHead != null ? String(effectiveSelectedHead) : 'all'}
+              onChange={e => {
+                const raw = e.target.value
+                if (raw === 'all') {
+                  applyHeadSelection(null, effectiveKvGroupFilter, activeHeadScope.prefix)
+                } else {
+                  const h = Number(raw)
+                  const g =
+                    activeHeadScope.kvHeads < activeHeadScope.totalHeads
+                      ? Math.floor(h / Math.max(1, activeHeadScope.groupSize))
+                      : null
+                  applyHeadSelection(h, g, activeHeadScope.prefix)
+                }
+              }}
+            >
+              <option value="all">All heads (0-{activeHeadScope.totalHeads - 1})</option>
+              {Array.from({ length: activeHeadScope.totalHeads }, (_, h) => {
+                const g =
+                  activeHeadScope.kvHeads < activeHeadScope.totalHeads
+                    ? Math.floor(h / Math.max(1, activeHeadScope.groupSize))
+                    : null
+                return (
+                  <option key={h} value={String(h)}>
+                    {g != null ? `Head ${h} (KV Group ${g})` : `Head ${h}`}
+                  </option>
+                )
+              })}
+            </select>
+          </label>
+          {activeHeadScope.kvHeads < activeHeadScope.totalHeads && (
+            <label className="shf-control">
+              <span className="shf-lbl">KV Group</span>
+              <select
+                className="shf-select"
+                aria-label="Filter GQA KV group"
+                value={effectiveKvGroupFilter != null ? String(effectiveKvGroupFilter) : 'all'}
+                onChange={e => {
+                  const raw = e.target.value
+                  if (raw === 'all') {
+                    applyHeadSelection(null, null, activeHeadScope.prefix)
+                  } else {
+                    const g = Number(raw)
+                    applyHeadSelection(null, g, activeHeadScope.prefix)
+                  }
+                }}
+              >
+                <option value="all">All KV groups ({activeHeadScope.kvHeads})</option>
+                {Array.from({ length: activeHeadScope.kvHeads }, (_, g) => {
+                  const start = g * activeHeadScope.groupSize
+                  const end = Math.min(activeHeadScope.totalHeads - 1, (g + 1) * activeHeadScope.groupSize - 1)
+                  return (
+                    <option key={g} value={String(g)}>
+                      Group {g} (K_{g}, V_{g} · H{start}-{end})
+                    </option>
+                  )
+                })}
+              </select>
+            </label>
+          )}
+          {isolation.active && (
+            <button
+              type="button"
+              className="shf-reset"
+              onClick={() => applyHeadSelection(null, null, null)}
+              title="Show all Z-fanned attention heads"
+            >
+              All
+            </button>
+          )}
+        </div>
+      )}
+
       {mode === 'explore' && (
         <div className="scene3d-explore-bar">
           {onStartTour && (
@@ -1658,6 +2036,7 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
             <i style={{ background: ATLAS_COLORS[hover.role].base }} />
             <strong>{hover.name}</strong>
           </div>
+          {hover.headMeta && <div className="st-headmeta">{hover.headMeta}</div>}
           <div className="st-shape">{hover.shape}</div>
           {hover.cell && <div className="st-cell">{hover.cell}</div>}
           <div className="st-desc">{hover.desc}</div>
@@ -1764,9 +2143,46 @@ export function Scene3DCanvas(props: Scene3DCanvasProps) {
         .st-head { display: flex; align-items: center; gap: 7px; margin-bottom: 3px; }
         .st-head i { width: 10px; height: 10px; border-radius: 3px; }
         .st-head strong { font-size: 13px; }
+        .st-headmeta { font: 700 10.5px ui-monospace, Menlo, monospace; color: light-dark(#3730a3, #a5b4fc); background: light-dark(#eef2ff, #1e1b4b); border: 1px solid light-dark(#c7d2fe, #3730a3); border-radius: 5px; padding: 2px 6px; margin-bottom: 4px; display: inline-block; }
         .st-shape { font: 700 11.5px ui-monospace, Menlo, monospace; color: light-dark(#047857, #90dfc9); margin-bottom: 3px; }
         .st-cell { font: 600 11px ui-monospace, Menlo, monospace; color: light-dark(#b45309, #dfb290); margin-bottom: 4px; }
         .st-desc { color: var(--text-muted, #475569); line-height: 1.45; }
+        .scene3d-head-filter {
+          position: absolute; top: 12px; right: 12px; z-index: 12;
+          display: flex; flex-wrap: wrap; align-items: center; gap: 7px; max-width: calc(100% - 28px);
+          padding: 6px 10px; border-radius: 12px;
+          background: light-dark(rgba(255,255,255,0.95), rgba(15,23,42,0.94));
+          border: 1px solid light-dark(#cbd5e1, #334155);
+          box-shadow: 0 8px 20px rgba(15,23,42,0.10);
+          font-size: 11.5px; color: var(--text-main, #0f172a);
+        }
+        .scene3d-head-filter.is-explore {
+          top: 66px;
+          right: 16px;
+        }
+        .shf-tag {
+          font: 700 10.5px ui-monospace, Menlo, monospace;
+          color: light-dark(#3730a3, #c7d2fe); background: light-dark(#eef2ff, #1e1b4b);
+          border: 1px solid light-dark(#c7d2fe, #3730a3);
+          padding: 2px 7px; border-radius: 999px; white-space: nowrap;
+        }
+        .shf-control { display: inline-flex; align-items: center; gap: 5px; }
+        .shf-lbl { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-subtle, #64748b); }
+        .shf-select {
+          height: 26px; padding: 0 7px; border-radius: 7px; font: 600 11.5px system-ui, sans-serif;
+          border: 1px solid light-dark(#cbd5e1, #475569);
+          background: var(--bg-surface, #ffffff); color: var(--text-main, #0f172a);
+          cursor: pointer;
+        }
+        .shf-reset {
+          height: 26px; padding: 0 9px; border-radius: 7px; border: 1px solid light-dark(#cbd5e1, #475569);
+          background: var(--bg-surface-subtle, #f1f5f9); color: var(--text-main, #0f172a);
+          font: 700 11px system-ui, sans-serif; cursor: pointer;
+        }
+        .shf-reset:hover { border-color: #4f46e5; color: #4f46e5; }
+        @container (max-width: 720px) {
+          .scene3d-head-filter { top: 8px; right: 8px; padding: 5px 8px; gap: 5px; }
+        }
         @media (max-width: 900px) { .sg-legend { display: none; } }
       `}</style>
     </div>

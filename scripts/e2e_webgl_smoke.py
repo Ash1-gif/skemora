@@ -285,14 +285,34 @@ def main() -> int:
             tour.wait_for(state="visible", timeout=15000)
             tour.locator(".tour3d-stage canvas").wait_for(state="visible", timeout=15000)
             next_step = tour.get_by_role("button", name="Next step")
-            next_step.click()
-            next_step.click()
-            page.wait_for_timeout(300)
-            assert "Step 3 of" in tour.locator(".inference-step-counter").inner_text()
+            # Step to the first attention stage and verify Issue #13 Head & GQA group isolation controls.
+            for _ in range(5):
+                next_step.click()
+                page.wait_for_timeout(120)
+                if tour.locator(".scene3d-head-filter").count() > 0:
+                    break
+            head_filter = tour.locator(".scene3d-head-filter")
+            head_filter.wait_for(state="visible", timeout=5000)
+            head_select = head_filter.get_by_label("Isolate attention head")
+            group_select = head_filter.get_by_label("Filter GQA KV group")
+            head_select.select_option("1")
+            assert group_select.input_value() == "0"
+            head_select.select_option("7")
+            page.wait_for_timeout(150)
+            assert group_select.input_value() == "3"
+            group_select.select_option("2")
+            assert head_select.input_value() == "all"
+            head_filter.get_by_role("button", name="All").click()
+            assert head_select.input_value() == "all" and group_select.input_value() == "all"
+            assert "Step " in tour.locator(".inference-step-counter").inner_text()
+            before_counter = tour.locator(".inference-step-counter").inner_text().strip()
             assert tour.get_by_text("Live Tensor Execution").count() == 0
             tour.get_by_role("tab", name="Step cards").click()
             page.wait_for_timeout(200)
-            assert "Step 3 of" in tour.locator(".inference-step-counter").inner_text(), "Views must share one step index"
+            after_counter = tour.locator(".inference-step-counter").inner_text().strip()
+            assert after_counter == before_counter, (
+                f"Views must share one step index: {before_counter!r} != {after_counter!r}"
+            )
             tour.locator(".sc-visual svg").wait_for(state="visible", timeout=4000)
             assert tour.get_by_text("Watch in 3D").count() == 0
             tour.get_by_role("button", name="Close").first.click()

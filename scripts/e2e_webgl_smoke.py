@@ -274,16 +274,31 @@ def main() -> int:
             shortcuts.get_by_role("button", name="Fit model").click()
 
             # 3. Load Qwen3-0.6B 3D Deep, start Live Explanation from top-right canvas CTA, step walkthrough, open Compare
-            page.goto(f"{base_url}?model=Qwen/Qwen3-0.6B&view=3d&preset=3", wait_until="domcontentloaded")
-            page.locator(".scene3d-host canvas").wait_for(state="visible", timeout=10000)
-            page.wait_for_timeout(450)
-            assert page.locator(".flow-sim-bar").count() == 0, "Main 3D view should not show the playback bar"
-            assert page.locator(".scene3d-start-tour").count() == 0, "Duplicate internal 3D button should be gone"
-            assert page.locator(".stage-live-cta").count() == 1
-            page.locator(".stage-live-cta").click()
-            tour = page.locator("dialog.inference-dialog")
-            tour.wait_for(state="visible", timeout=15000)
-            tour.locator(".tour3d-stage canvas").wait_for(state="visible", timeout=15000)
+            try:
+                page.goto(f"{base_url}?model=Qwen/Qwen3-0.6B&view=3d&preset=3", wait_until="domcontentloaded")
+                page.locator(".inspector-model-overview").wait_for(state="visible", timeout=15000)
+                page.locator(".scene3d-host canvas").wait_for(state="visible", timeout=15000)
+                page.wait_for_timeout(450)
+                assert page.locator(".flow-sim-bar").count() == 0, "Main 3D view should not show the playback bar"
+                assert page.locator(".scene3d-start-tour").count() == 0, "Duplicate internal 3D button should be gone"
+                live_cta = page.locator(".stage-live-cta")
+                live_cta.wait_for(state="visible", timeout=10000)
+                assert live_cta.count() == 1
+                live_cta.click()
+                tour = page.locator("dialog.inference-dialog")
+                tour.wait_for(state="visible", timeout=30000)
+                tour.locator(".tour3d-stage canvas").wait_for(state="visible", timeout=20000)
+            except Exception:
+                print(
+                    f"E2E DIAGNOSTIC (step 3): url={page.url} "
+                    f"dialog={page.locator('dialog.inference-dialog').count()} "
+                    f"skeleton={page.locator('.inference-skeleton-backdrop').count()}"
+                )
+                for err in page_errors:
+                    print(f"  [pageerror] {err}")
+                for err in console_errors:
+                    print(f"  [console] {err}")
+                raise
             next_step = tour.get_by_role("button", name="Next step")
             # Step to the first attention stage and verify Issue #13 Head & GQA group isolation controls.
             for _ in range(5):

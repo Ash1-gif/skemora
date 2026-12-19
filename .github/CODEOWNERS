@@ -1,0 +1,11 @@
+# Repository Code Owners
+# Every pull request targeting `main` requires approval from the owner below
+# (enforced by the "Protect main" GitHub ruleset with require_code_owner_review).
+
+* @kaushikharsh99
+
+# Keep CI, governance, and repository configuration under owner review:
+/.github/ @kaushikharsh99
+/AGENTS.md @kaushikharsh99
+/CONTRIBUTING.md @kaushikharsh99
+/scripts/ @kaushikharsh99

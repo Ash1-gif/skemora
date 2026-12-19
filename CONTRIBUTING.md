@@ -239,3 +239,14 @@ For fast iteration while developing, you can also run individual scripts from th
 5. **Write meaningful commit messages**: Use clear, descriptive commit messages summarizing the change (for example, `docs: improve contributor guidelines and README`).
 6. **Open a Pull Request against upstream**: Push your branch to your fork and open a PR targeting `main` on `kaushikharsh99/llm-viz-studio`.
 7. **Complete the PR template and link the issue**: Fill out `.github/pull_request_template.md` accurately and link the corresponding issue in the summary (for example, `Closes #6`).
+
+---
+
+## Governance & Maintainer Review Policy
+
+- **`main` is protected** by the active `Protect main` GitHub ruleset:
+  - Direct pushes, force-pushes, and branch deletion on `main` are blocked for everyone except the repository owner (`@kaushikharsh99`).
+  - Every PR requires **up-to-date passing checks** across all 4 CI jobs (`Hygiene, Typecheck & Build`, `Frontend Unit & Integration Tests`, `Backend Compile, Lint & Pytest`, `Playwright WebGL2 E2E Smoke`).
+  - Every PR requires at least **1 approving review**, **Code Owner approval** (`.github/CODEOWNERS`), **approval from someone other than the last pusher**, and **all review threads resolved** before merge.
+  - Pushing new commits to an approved PR automatically **dismisses stale approvals** so changes cannot be merged unreviewed.
+- **Maintainer roles**: Collaborators help triage issues, review PRs, request changes, push feature branches, and prepare fixes, while final merges into `main`, repository settings, secrets, and CI/governance updates remain gated by the repository owner (`@kaushikharsh99`).

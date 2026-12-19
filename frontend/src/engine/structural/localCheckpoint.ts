@@ -4,6 +4,7 @@
  */
 import type { MetadataCoverage, TensorInfo } from '../../graph/types'
 import type { InventoryResult } from '../../graph/tensors'
+import { annotate } from '../../graph/mapping'
 
 const MAX_HEADER_BYTES = 64 * 1024 * 1024 // 64 MiB safety cap
 
@@ -125,6 +126,10 @@ export async function registerLocalCheckpointFiles(files: FileList | File[]): Pr
     const header = await parseSafeTensorsHeaderFromFile(sf)
     allTensors.push(...buildLocalTensors(header, sf.name))
   }
+  // Run the same module/layer annotation the remote (Hugging Face) loading
+  // path applies, so local checkpoints get real `layer`/`module`/`category`
+  // values instead of the 'unknown' placeholders `buildLocalTensors` sets.
+  annotate(allTensors)
 
   const primaryName = stFiles[0].name.replace(/\.safetensors$/i, '').replace(/[^A-Za-z0-9._-]+/g, '-')
   const modelId = `local/${primaryName || 'checkpoint'}`

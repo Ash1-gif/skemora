@@ -1878,6 +1878,7 @@ export default function DiagramView({ model }: { model: string }) {
                   resetTrigger={reset3dTrigger}
                   focusTrigger={focus3dTrigger}
                   stageFilter={activeStage}
+                  paused={showInference}
                   onRegisterCapturePng={handleRegisterCapturePng}
                   buildAtlasOverride={compiledScene?.buildAtlas}
                   narrateStageOverride={compiledScene?.narrateStage}

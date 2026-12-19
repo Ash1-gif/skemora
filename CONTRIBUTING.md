@@ -1,6 +1,6 @@
-# Contributing to LLMViz Studio
+# Contributing to Skemora
 
-Thank you for your interest in contributing to **LLMViz Studio**. LLMViz Studio transforms Hugging Face model configurations and SafeTensors checkpoints into accurate 2D architecture diagrams, interactive Three.js WebGL2 3D tensor visualizations, and animated token/vision forward-pass flows that run 100% client-side in the browser, alongside an optional FastAPI parity backend.
+Thank you for your interest in contributing to **Skemora**. Skemora transforms Hugging Face model configurations and SafeTensors checkpoints into accurate 2D architecture diagrams, interactive Three.js WebGL2 3D tensor visualizations, and animated token/vision forward-pass flows that run 100% client-side in the browser, alongside an optional FastAPI parity backend.
 
 We welcome external contributors of all experience levels. Accepted contributions include:
 
@@ -8,7 +8,7 @@ We welcome external contributors of all experience levels. Accepted contribution
 - **Bug Fixes**: Resolving parsing edge cases, 2D/3D rendering bugs, UI regressions, or backend API issues.
 - **Feature Improvements**: Adding support for new model architectures across the 18 AI domain families (LLM, Vision, VLM, Audio, Diffusion, Video, Graph, Robotics, Science, etc.), visualization enhancements, accessibility improvements, and automated tests.
 
-Before starting work on a new change, please check existing [GitHub Issues](https://github.com/kaushikharsh99/llm-viz-studio/issues) and pull requests to avoid duplicate effort. If you are reporting a bug or proposing an enhancement, please use the provided issue templates under `.github/ISSUE_TEMPLATE/`.
+Before starting work on a new change, please check existing [GitHub Issues](https://github.com/kaushikharsh99/skemora/issues) and pull requests to avoid duplicate effort. If you are reporting a bug or proposing an enhancement, please use the provided issue templates under `.github/ISSUE_TEMPLATE/`.
 
 ---
 
@@ -31,19 +31,19 @@ Optional tools depending on what you run locally:
 
 ## Getting Started
 
-1. **Fork the repository** on GitHub at [kaushikharsh99/llm-viz-studio](https://github.com/kaushikharsh99/llm-viz-studio).
+1. **Fork the repository** on GitHub at [kaushikharsh99/skemora](https://github.com/kaushikharsh99/skemora).
 
 2. **Clone your fork and enter the project directory**:
 
 ```bash
-git clone https://github.com/<your-username>/llm-viz-studio.git
-cd llm-viz-studio
+git clone https://github.com/<your-username>/skemora.git
+cd skemora
 ```
 
 Optionally add the upstream repository remote to keep your fork up to date:
 
 ```bash
-git remote add upstream https://github.com/kaushikharsh99/llm-viz-studio.git
+git remote add upstream https://github.com/kaushikharsh99/skemora.git
 ```
 
 3. **Install frontend dependencies**:
@@ -143,7 +143,7 @@ You can also install dependencies and start both the backend (`:8000`) and front
 ## Project Structure
 
 ```text
-llm-viz-studio/
+skemora/
 ├── .github/                  # GitHub Actions CI workflow, PR template, and ISSUE_TEMPLATE configs
 ├── backend/                  # Optional Python FastAPI parity server and Pytest suite
 │   ├── app/
@@ -237,7 +237,7 @@ For fast iteration while developing, you can also run individual scripts from th
 3. **Follow project conventions**: Adhere strictly to the Zero-Fabrication and Zero-Emoji guidelines.
 4. **Run pre-PR checks**: Run `npm run check` (and `npm run check:all` when touching UI, 3D WebGL2 shaders, or camera behavior).
 5. **Write meaningful commit messages**: Use clear, descriptive commit messages summarizing the change (for example, `docs: improve contributor guidelines and README`).
-6. **Open a Pull Request against upstream**: Push your branch to your fork and open a PR targeting `main` on `kaushikharsh99/llm-viz-studio`.
+6. **Open a Pull Request against upstream**: Push your branch to your fork and open a PR targeting `main` on `kaushikharsh99/skemora`.
 7. **Complete the PR template and link the issue**: Fill out `.github/pull_request_template.md` accurately and link the corresponding issue in the summary (for example, `Closes #6`).
 
 ---

@@ -122,9 +122,17 @@ export async function registerLocalCheckpointFiles(files: FileList | File[]): Pr
   }
 
   const allTensors: TensorInfo[] = []
+  const shardByTensorName = new Map<string, string>()
   for (const sf of stFiles) {
     const header = await parseSafeTensorsHeaderFromFile(sf)
-    allTensors.push(...buildLocalTensors(header, sf.name))
+    for (const tensor of buildLocalTensors(header, sf.name)) {
+      const previousShard = shardByTensorName.get(tensor.name)
+      if (previousShard !== undefined) {
+        throw new Error(`Tensor '${tensor.name}' appears in both '${previousShard}' and '${sf.name}'. Select files with distinct tensor names.`)
+      }
+      shardByTensorName.set(tensor.name, sf.name)
+      allTensors.push(tensor)
+    }
   }
   // Run the same module/layer annotation the remote (Hugging Face) loading
   // path applies, so local checkpoints get real `layer`/`module`/`category`

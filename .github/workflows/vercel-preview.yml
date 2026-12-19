@@ -13,7 +13,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: vercel-preview-${{ github.event.pull_request.number || inputs.pr_number }}
+  group: ${{ (github.event_name == 'workflow_dispatch' || github.event.label.name == 'deploy-preview') && format('vercel-preview-{0}', github.event.pull_request.number || inputs.pr_number) || format('vercel-preview-noop-{0}', github.run_id) }}
   cancel-in-progress: true
 
 jobs:
@@ -197,7 +197,7 @@ jobs:
           SHORT_SHA="${HEAD_SHA:0:7}"
           BODY="$(printf '%s\n### Vercel Preview Deployed\n\n- **Preview URL:** %s\n- **Commit:** `%s`\n- **Triggered by:** @%s\n' "$MARKER" "$PREVIEW_URL" "$SHORT_SHA" "$ACTOR")"
 
-          EXISTING_ID="$(gh api "repos/${REPO}/issues/${PR_NUM}/comments" --paginate --jq ".[] | select(.body | contains(\"${MARKER}\")) | .id" | tail -n 1 || true)"
+          EXISTING_ID="$(gh api "repos/${REPO}/issues/${PR_NUM}/comments" --paginate --jq ".[] | select(.user.login == \"github-actions[bot]\") | select(.body | contains(\"${MARKER}\")) | .id" | tail -n 1 || true)"
           if [ -n "$EXISTING_ID" ]; then
             gh api -X PATCH "repos/${REPO}/issues/comments/${EXISTING_ID}" -f body="$BODY" >/dev/null
           else

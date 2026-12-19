@@ -89,7 +89,7 @@ describe('TypeScript engine validation', () => {
     const spec = parseConfig(qwenFixture, 'qwen-test')
     const svg = renderModel(spec)
     expect(svg).toContain('<svg')
-    expect(svg).toContain('llmviz-studio-ff664f') // coral accent
+    expect(svg).toContain('skemora-ff664f') // coral accent
     expect(svg).toContain('FeedForward')
   })
 

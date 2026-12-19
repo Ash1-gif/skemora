@@ -197,7 +197,7 @@ describe('Universal SafeTensors Auto-Discovery (PR 1)', () => {
     expect(spec.verified_params).toBe(64 * 3 * 3 * 3 + 64)
   })
 
-  // https://github.com/kaushikharsh99/llm-viz-studio/issues/109
+  // https://github.com/kaushikharsh99/skemora/issues/109
   it('annotates local .safetensors tensors with their real layer/module/category, matching the remote loading path', async () => {
     const headerJson = JSON.stringify({
       'model.layers.0.self_attn.q_proj.weight': { dtype: 'F16', shape: [4096, 4096], data_offsets: [0, 33554432] },

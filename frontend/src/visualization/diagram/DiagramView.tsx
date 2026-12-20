@@ -252,6 +252,7 @@ export default function DiagramView({ model }: { model: string }) {
   const [compareSearchLoading, setCompareSearchLoading] = useState(false)
   const [compareSearchError, setCompareSearchError] = useState<string | null>(null)
   const [showCompareSuggestions, setShowCompareSuggestions] = useState(false)
+  const hasVisibleCompareSuggestions = showCompareSuggestions && compareSuggestions.length > 0
   const [compareHighlightIdx, setCompareHighlightIdx] = useState(-1)
 
   // UI Panels & Canvas Viewport
@@ -2161,7 +2162,7 @@ export default function DiagramView({ model }: { model: string }) {
                     type="text"
                     role="combobox"
                     aria-autocomplete="list"
-                    aria-expanded={showCompareSuggestions && compareSuggestions.length > 0}
+                    aria-expanded={hasVisibleCompareSuggestions}
                     aria-controls="compare-model-suggestions"
                     aria-activedescendant={
                       compareHighlightIdx >= 0
@@ -2204,7 +2205,7 @@ export default function DiagramView({ model }: { model: string }) {
                             setShowCompareSuggestions(false)
                           }
                         }
-                      } else if (e.key === 'Escape' && showCompareSuggestions) {
+                      } else if (e.key === 'Escape' && hasVisibleCompareSuggestions) {
                         e.preventDefault()
                         e.stopPropagation()
                         setShowCompareSuggestions(false)
@@ -2213,7 +2214,7 @@ export default function DiagramView({ model }: { model: string }) {
                     }}
                     placeholder="Search Hugging Face or enter org/model"
                   />
-                  {showCompareSuggestions && compareSuggestions.length > 0 && (
+                  {hasVisibleCompareSuggestions && (
                     <ul
                       id="compare-model-suggestions"
                       className="compare-suggestions"

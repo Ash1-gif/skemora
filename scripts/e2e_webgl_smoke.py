@@ -373,6 +373,28 @@ def main() -> int:
             expect(compare_dialog).not_to_be_visible()
             expect(compare_button).to_be_focused()
 
+            # Editing can start a search without displaying a listbox.
+            compare_button.click()
+            expect(compare_input).to_be_focused()
+            compare_input.fill(" ")
+            expect(compare_input).to_have_attribute("aria-expanded", "false")
+            expect(compare_dialog.get_by_role("listbox")).not_to_be_visible()
+            compare_input.press("Escape")
+            expect(compare_dialog).not_to_be_visible()
+            expect(compare_button).to_be_focused()
+
+            # A visible listbox gets the first Escape; the dialog gets the next.
+            compare_button.click()
+            compare_input.fill("qwen")
+            expect(compare_dialog.get_by_role("listbox")).to_be_visible()
+            compare_input.press("Escape")
+            expect(compare_dialog.get_by_role("listbox")).not_to_be_visible()
+            expect(compare_dialog).to_be_visible()
+            expect(compare_input).to_be_focused()
+            compare_input.press("Escape")
+            expect(compare_dialog).not_to_be_visible()
+            expect(compare_button).to_be_focused()
+
             # 4. VLM stage filtering, layer selectors, canvas switching, and preset updates
             page.goto(
                 f"{base_url}?model=Qwen/Qwen2.5-VL-7B-Instruct&view=2d&preset=3",
